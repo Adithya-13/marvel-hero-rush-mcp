@@ -26,6 +26,8 @@ const instructions = [
 
 const color = z.enum(["red", "yellow", "blue", "green", "orange", "purple"]);
 
+const readOnly = { readOnlyHint: true, openWorldHint: false };
+
 const reply = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }] });
 
 const failure = (message: string) => ({ ...reply({ error: message }), isError: true });
@@ -66,6 +68,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
   server.registerTool(
     "cards_search",
     {
+      annotations: readOnly,
       description: "Search the card catalog by text (name, trait, effect, number), color, level or series.",
       inputSchema: {
         query: z.string().optional(),
@@ -85,6 +88,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
   server.registerTool(
     "card_get",
     {
+      annotations: readOnly,
       description: "Full card details, including Indonesian and English effect text and owned quantity.",
       inputSchema: { cardNos: z.array(z.string()).min(1).max(60) },
     },
@@ -103,6 +107,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
   server.registerTool(
     "rules_search",
     {
+      annotations: readOnly,
       description: "Search the English Comprehensive Rules 1.03. All terms must appear on the same line; rule numbers work too.",
       inputSchema: { query: z.string().min(2), limit: z.number().int().min(1).max(80).default(30) },
     },
@@ -115,6 +120,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
   server.registerTool(
     "collection_change",
     {
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       description: "Add (positive delta) or remove (negative delta) owned copies. All changes apply together or not at all.",
       inputSchema: {
         changes: z.array(z.object({ cardNo: z.string(), delta: z.number().int().min(-999).max(999) })).min(1).max(100),
@@ -138,6 +144,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
   server.registerTool(
     "collection_list",
     {
+      annotations: readOnly,
       description: "List owned cards with totals, optionally filtered by text, color, level or series.",
       inputSchema: {
         query: z.string().optional(),
@@ -160,6 +167,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
   server.registerTool(
     "deck_save",
     {
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       description: "Create or overwrite a deck by name. Saves drafts too and reports legality errors and missing cards.",
       inputSchema: cardListSchema.shape,
     },
@@ -171,7 +179,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
     },
   );
 
-  server.registerTool("deck_list", { description: "Names and sizes of saved decks." }, async () =>
+  server.registerTool("deck_list", { annotations: readOnly, description: "Names and sizes of saved decks." }, async () =>
     reply({
       decks: (await listDecks(store)).map((deck) => ({
         name: deck.name,
@@ -183,6 +191,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
   server.registerTool(
     "deck_get",
     {
+      annotations: readOnly,
       description: "Cards of a saved deck with its analysis: legality, level curve, ranges, counters, missing cards.",
       inputSchema: { name: z.string() },
     },
@@ -199,6 +208,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
   server.registerTool(
     "draw_odds",
     {
+      annotations: readOnly,
       description:
         "Exact chance of seeing at least one card matching the query in a saved deck by a given own turn (6 opening cards plus 3 per turn: 2 draws and 1 from Base Deployment).",
       inputSchema: { deckName: z.string(), query: z.string().min(2), turn: z.number().int().min(0).max(10) },
@@ -220,6 +230,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
   server.registerTool(
     "draw_hand",
     {
+      annotations: readOnly,
       description:
         "Deal a random practice opening hand from a saved deck. Ask the user which cards to keep before advising. To mulligan, call again with the same seed and the positions to replace. Request upcoming draws only after the user has decided.",
       inputSchema: {
@@ -242,6 +253,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
   server.registerTool(
     "match_log",
     {
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       description: "Record one played game.",
       inputSchema: {
         playedOn: z.iso.date(),
@@ -264,7 +276,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
 
   server.registerTool(
     "match_list",
-    { description: "All recorded games, newest first, with win count, recurring mistakes and cards often stuck in hand." },
+    { annotations: readOnly, description: "All recorded games, newest first, with win count, recurring mistakes and cards often stuck in hand." },
     async () => {
       const matches = await listMatches(store);
       return reply({ summary: summarizeMatches(matches), matches });

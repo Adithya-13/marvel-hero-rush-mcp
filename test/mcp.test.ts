@@ -86,6 +86,12 @@ describe("user isolation", () => {
 });
 
 describe("mcp server", () => {
+  it("marks only tools that never write as read-only", async () => {
+    const { tools } = await owner.listTools();
+    const writers = tools.filter((tool) => tool.annotations?.readOnlyHint !== true).map((tool) => tool.name);
+    expect(writers.sort()).toEqual(["collection_change", "deck_save", "match_log"]);
+  });
+
   it("reports a legal, fully owned deck", async () => {
     const deck = await call("deck_get", { name: "Sample deck" });
     expect(deck.body.analysis).toMatchObject({ size: 50, errors: [], missing: [] });
