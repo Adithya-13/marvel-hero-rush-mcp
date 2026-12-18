@@ -1,0 +1,3 @@
+ALTER TABLE matches ADD COLUMN key_mistake TEXT NOT NULL DEFAULT 'none';
+
+ALTER TABLE matches ADD COLUMN stuck_cards TEXT NOT NULL DEFAULT '[]';

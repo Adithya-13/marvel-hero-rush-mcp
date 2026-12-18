@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mhr": {
+      "type": "http",
+      "url": "https://mhr-strategy.aditputrafirmansyah.workers.dev/mcp"
+    }
+  }
+}
