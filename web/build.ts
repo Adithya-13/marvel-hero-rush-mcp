@@ -6,8 +6,8 @@ const at = (path: string): URL => new URL(path, root);
 
 await mkdir(at("public/data/"), { recursive: true });
 await build({
-  entryPoints: [at("web/src/main.tsx").pathname],
-  outfile: at("public/app.js").pathname,
+  entryPoints: { app: at("web/src/main.tsx").pathname, "duel-worker": at("web/src/play/duelWorker.ts").pathname },
+  outdir: at("public/").pathname,
   bundle: true,
   minify: true,
   format: "esm",

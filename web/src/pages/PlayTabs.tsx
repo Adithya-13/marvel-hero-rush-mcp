@@ -1,5 +1,6 @@
 const tabs = [
   { page: "main", label: "Lawan bot" },
+  { page: "simulasi", label: "Simulasi" },
   { page: "temen", label: "Lawan temen" },
   { page: "catatan", label: "Catatan match" },
 ] as const;
