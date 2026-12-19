@@ -58,6 +58,7 @@ const toCard = (raw: RawCard, language: Language): Card => ({
   rarities: [raw.rarity.trim()],
   name: { [language]: cleanName(raw.name) },
   effect: { [language]: cleanText(raw.effect) },
+  image: raw.image?.url.startsWith("https://") ? raw.image.url : null,
 });
 
 const union = (left: string[], right: string[]): string[] => [...new Set([...left, ...right])].sort();
@@ -73,6 +74,7 @@ const mergeCards = (primary: Card, secondary: Card): Card => ({
   rarities: union(primary.rarities, secondary.rarities),
   name: { ...secondary.name, ...primary.name },
   effect: { ...secondary.effect, ...primary.effect },
+  image: primary.image ?? secondary.image,
 });
 
 const comparedFields = ["color", "level", "power", "range"] as const;

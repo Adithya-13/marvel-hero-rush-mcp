@@ -3,7 +3,9 @@ import { z } from "zod";
 export type GithubApp = { clientId: string; clientSecret: string; redirectUri: string };
 
 const tokenSchema = z.object({ access_token: z.string() });
-const userSchema = z.object({ id: z.number() });
+const userSchema = z.object({ id: z.number(), login: z.string(), name: z.string().nullish() });
+
+export type GithubUser = { id: number; name: string };
 const userAgent = "mhr-strategy";
 
 export const challengeFor = async (verifier: string): Promise<string> => {
@@ -26,7 +28,7 @@ export const authorizeUrl = (app: GithubApp, state: string, codeChallenge: strin
   return url.toString();
 };
 
-export const fetchGithubUserId = async (app: GithubApp, code: string, verifier: string): Promise<number> => {
+export const fetchGithubUser = async (app: GithubApp, code: string, verifier: string): Promise<GithubUser> => {
   const tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
     method: "POST",
     headers: { Accept: "application/json", "User-Agent": userAgent },
@@ -42,5 +44,9 @@ export const fetchGithubUserId = async (app: GithubApp, code: string, verifier: 
   const userResponse = await fetch("https://api.github.com/user", {
     headers: { Authorization: `Bearer ${access_token}`, Accept: "application/vnd.github+json", "User-Agent": userAgent },
   });
-  return userSchema.parse(await userResponse.json()).id;
+  const user = userSchema.parse(await userResponse.json());
+  return { id: user.id, name: user.name?.trim() || user.login };
 };
+
+export const fetchGithubUserId = async (app: GithubApp, code: string, verifier: string): Promise<number> =>
+  (await fetchGithubUser(app, code, verifier)).id;

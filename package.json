@@ -6,20 +6,23 @@
     "sync": "tsx src/cards/sync.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "dev": "wrangler dev --port 8787",
+    "build:web": "tsx web/build.ts",
+    "dev": "pnpm build:web && wrangler dev --port 8787",
     "migrate": "wrangler d1 migrations apply DB --local",
     "backup": "mkdir -p backups && wrangler d1 export DB --remote --output backups/remote.sql",
     "smoke": "tsx src/mcp/smoke.ts",
-    "deploy": "wrangler deploy"
+    "deploy": "pnpm build:web && wrangler deploy"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.4.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "preact": "^10.29.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261203.1",
     "@types/node": "^24.19.4",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
