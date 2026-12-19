@@ -41,10 +41,11 @@ const parseStat = (value: string): number | null => {
 
 const parseColor = (value: string): Color | null => colorByLabel[value.trim()] ?? null;
 
+const misspelledTraits: Readonly<Record<string, string>> = { Symblote: "Symbiote" };
 const parseTraits = (value: string): string[] =>
   value
     .split("/")
-    .map((trait) => trait.trim())
+    .map((trait) => misspelledTraits[trait.trim()] ?? trait.trim())
     .filter(Boolean);
 
 const toCard = (raw: RawCard, language: Language): Card => ({

@@ -1,7 +1,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { CardList } from "../deck/schema.js";
 import type { GameSummary, SavedGame } from "../game/schema.js";
-import type { Match } from "../match/schema.js";
+import type { LoggedMatch, Match } from "../match/schema.js";
 
 export type CollectionChange = { cardNo: string; delta: number };
 export type Store = { db: D1Database; userId: string };
@@ -80,7 +80,7 @@ export const listDecks = async ({ db, userId }: Store): Promise<CardList[]> => {
 export const addMatch = async ({ db, userId }: Store, match: Match): Promise<void> => {
   await db
     .prepare(
-      "INSERT INTO matches (user_id, played_on, deck_name, opponent_deck, went_first, result, key_mistake, stuck_cards, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO matches (user_id, played_on, deck_name, opponent_deck, went_first, result, outcome, key_mistake, stuck_cards, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(
       userId,
@@ -88,6 +88,7 @@ export const addMatch = async ({ db, userId }: Store, match: Match): Promise<voi
       match.deckName,
       match.opponentDeck,
       match.wentFirst ? 1 : 0,
+      match.result === "draw" ? "loss" : match.result,
       match.result,
       match.keyMistake,
       JSON.stringify(match.stuckCards),
@@ -96,18 +97,22 @@ export const addMatch = async ({ db, userId }: Store, match: Match): Promise<voi
     .run();
 };
 
-export const listMatches = async ({ db, userId }: Store): Promise<Match[]> => {
+export const listMatches = async ({ db, userId }: Store): Promise<LoggedMatch[]> => {
   const { results } = await db
     .prepare(
-      "SELECT played_on AS playedOn, deck_name AS deckName, opponent_deck AS opponentDeck, went_first AS wentFirst, result, key_mistake AS keyMistake, stuck_cards AS stuckCards, notes FROM matches WHERE user_id = ? ORDER BY played_on DESC, id DESC",
+      "SELECT id, played_on AS playedOn, deck_name AS deckName, opponent_deck AS opponentDeck, went_first AS wentFirst, COALESCE(outcome, result) AS result, key_mistake AS keyMistake, stuck_cards AS stuckCards, notes FROM matches WHERE user_id = ? ORDER BY played_on DESC, id DESC",
     )
     .bind(userId)
-    .all<Omit<Match, "wentFirst" | "stuckCards"> & { wentFirst: number; stuckCards: string }>();
+    .all<Omit<LoggedMatch, "wentFirst" | "stuckCards"> & { wentFirst: number; stuckCards: string }>();
   return results.map((row) => ({
     ...row,
     wentFirst: row.wentFirst === 1,
     stuckCards: JSON.parse(row.stuckCards) as string[],
   }));
+};
+
+export const deleteMatch = async ({ db, userId }: Store, id: number): Promise<void> => {
+  await db.prepare("DELETE FROM matches WHERE user_id = ? AND id = ?").bind(userId, id).run();
 };
 
 export const keptGames = 100;
@@ -126,9 +131,9 @@ export const saveGame = async ({ db, userId }: Store, game: SavedGame): Promise<
 };
 
 const summaryColumns =
-  "id, played_at AS playedAt, my_deck AS myDeck, foe_deck AS foeDeck, outcome, my_points AS myPoints, foe_points AS foePoints, turns, went_first AS wentFirst";
-type SummaryRow = Omit<GameSummary, "wentFirst"> & { wentFirst: number };
-const toSummary = (row: SummaryRow): GameSummary => ({ ...row, wentFirst: row.wentFirst === 1 });
+  "id, played_at AS playedAt, my_deck AS myDeck, foe_deck AS foeDeck, outcome, my_points AS myPoints, foe_points AS foePoints, turns, went_first AS wentFirst, json_extract(record, '$.seat') IS NOT NULL AS online";
+type SummaryRow = Omit<GameSummary, "wentFirst" | "online"> & { wentFirst: number; online: number };
+const toSummary = (row: SummaryRow): GameSummary => ({ ...row, wentFirst: row.wentFirst === 1, online: row.online === 1 });
 
 export const listGames = async ({ db, userId }: Store): Promise<GameSummary[]> => {
   const { results } = await db

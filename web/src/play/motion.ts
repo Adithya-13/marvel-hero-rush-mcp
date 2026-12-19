@@ -1,7 +1,7 @@
-import { other, type Side, type Slot, type State } from "../../../src/sim/model.js";
+import type { Strike } from "../../../src/room/clash.js";
+import { other, type State } from "../../../src/sim/model.js";
 import { spotsOf } from "./spots.js";
 
-export type Strike = { uid: number; side: Side; slot: Slot };
 type Seen = { rect: DOMRect; node: HTMLElement };
 type Flight = { from: Seen; to: Seen; picture: string | null };
 
@@ -10,11 +10,6 @@ const STRIKE_MS = 380;
 const STAGGER_MS = 45;
 const STAGGER_LIMIT = 4;
 const GLIDE = "cubic-bezier(.22,.8,.24,1)";
-
-export const strikeOf = (side: Side, choice: string): Strike | null => {
-  const [kind, uid, slot] = choice.split(":");
-  return kind === "serang" && uid && slot ? { uid: Number(uid), side, slot: slot as Slot } : null;
-};
 
 const lookAt = (root: HTMLElement): Map<string, Seen> =>
   new Map(

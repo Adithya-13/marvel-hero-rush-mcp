@@ -1,28 +1,38 @@
-import { decide } from "../../../src/sim/bot.js";
-import { findUnit } from "../../../src/sim/engine.js";
-import { other, type LogEntry, type Place, type Side } from "../../../src/sim/model.js";
+import { clashAfter, isClashing, strikeOf, type Clash, type Strike } from "../../../src/room/clash.js";
+import { other, type LogEntry, type Side } from "../../../src/sim/model.js";
 import { choose, replay, type Choice, type GameRecord, type Session, type Setup } from "../../../src/sim/session.js";
-import { redraw, settle, strikeOf, type Strike } from "./motion.js";
+import { botChoice, type Level } from "./levels.js";
+import { redraw, settle } from "./motion.js";
 import { NO_DRAFT, NO_PLAN, autoAnswer, callStart, cardOf, openingDraft, press, tableOf, tapGoal, tapSpot, withLayout, type Button, type Draft, type Goal, type Outcome, type Plan, type Table } from "./play.js";
 import { byId, cardHtml, cards, esc, fitHands, images, matHtml, momentHtml, moments, recentHtml } from "./view.js";
 
-type Clash = { uid: number; side: Side; place: Place };
-type Match = { session: Session; setup: Setup; choices: Choice[]; logs: LogEntry[]; me: Side; strike: Strike | null; clash: Clash | null; told: number; waiting: boolean; note: string };
+export type Driver = {
+  commit: (ids: string[]) => void;
+  bar: (table: Table | null) => string;
+  reveal: () => [boolean, boolean];
+  act: (name: string) => boolean;
+  open: (id: string) => boolean;
+  resume: () => void;
+};
+export type View = { session: Pick<Session, "game" | "decision">; logs: LogEntry[]; me: Side; seer: Side | null; strike: Strike | null; clash: Clash | null; told: number; note: string; driver: Driver };
+type Match = View & { session: Session; setup: Setup; choices: Choice[]; level: Level; waiting: boolean };
 const THINK_MS = 120;
 const TELL_MS = 1800;
 const PACE_KEY = "mhr-bot-otomatis";
 const DRAG_START = 6;
 
-export type Hooks = {
+export type Peeks = {
   zoom: (no: string, under: string[]) => void;
   pile: (title: string, numbers: string[]) => void;
+};
+export type Hooks = Peeks & {
   changed: (record: GameRecord, finished: boolean) => void;
   again: (setup: Setup) => void;
   watch: (record: GameRecord) => void;
 };
 
-let hooks: Hooks | null = null;
-let match: Match | null = null;
+let hooks: (Peeks & Partial<Hooks>) | null = null;
+let match: View | null = null;
 let draft: Draft = NO_DRAFT;
 let plan: Plan = NO_PLAN;
 let focus = "";
@@ -42,39 +52,32 @@ const savePace = (auto: boolean): void => {
 };
 let automatic = savedPace();
 
-const myDecision = (m: Match): Session["decision"] => (m.session.decision?.side === m.me ? m.session.decision : null);
-const tableNow = (m: Match): Table | null => {
+const myDecision = (m: View): Session["decision"] => (m.session.decision?.side === m.me ? m.session.decision : null);
+const tableNow = (m: View): Table | null => {
   const decision = myDecision(m);
   return decision && tableOf(m.session.game, decision, draft, m.me);
 };
 
-const clashAfter = (m: Match, side: Side, id: string): Clash | null => {
-  const [verb, first, slot] = id.split(":");
-  if (verb === "serang") return { uid: Number(first), side: other(side), place: slot as Place };
-  if (!m.clash) return null;
-  if (verb === "target") return { ...m.clash, place: first as Place };
-  const blocker = verb === "block" ? findUnit(m.session.game, Number(first)) : undefined;
-  return blocker ? { ...m.clash, place: blocker.place } : m.clash;
-};
 const apply = (m: Match, id: string): void => {
   const side = m.session.decision?.side ?? m.me;
-  const clash = clashAfter(m, side, id);
+  const clash = clashAfter(m.session.game, m.clash, side, id);
   m.strike = strikeOf(side, id);
   choose(m.session, id);
   m.choices.push({ id });
-  const next = m.session.decision;
-  m.clash = next && !next.checkpoint && m.session.game.state.phase === "attack" ? clash : null;
+  m.clash = isClashing(m.session.game, m.session.decision) ? clash : null;
 };
-const commit = (m: Match, ids: string[], next: Plan): void => {
-  plan = next;
+export const nextAuto = (m: View): string | null => {
+  const auto = m.session.decision && autoAnswer(m.session.game, m.session.decision, plan, m.me);
+  if (!auto) return null;
+  plan = auto.plan;
+  return auto.id;
+};
+const commit = (m: Match, ids: string[]): void => {
   ids.forEach((id) => apply(m, id));
-  for (let auto = m.session.decision && autoAnswer(m.session.game, m.session.decision, plan, m.me); auto; auto = m.session.decision && autoAnswer(m.session.game, m.session.decision, plan, m.me)) {
-    plan = auto.plan;
-    apply(m, auto.id);
-  }
+  for (let auto = nextAuto(m); auto !== null; auto = nextAuto(m)) apply(m, auto);
   step(m);
 };
-const settleDraft = (m: Match): void => {
+const settleDraft = (m: View): void => {
   const decision = myDecision(m);
   draft = decision ? openingDraft(m.session.game, decision, plan, m.me) : NO_DRAFT;
   if (decision?.kind !== "sacrifice") plan = NO_PLAN;
@@ -85,7 +88,7 @@ const settleDraft = (m: Match): void => {
 const botMoves = (m: Match, delay: number): void => {
   window.setTimeout(() => {
     if (match !== m || m.waiting || !m.session.decision || m.session.decision.side === m.me) return;
-    apply(m, decide(m.session, { rollouts: 6, horizon: 2, width: 7, seed: m.choices.length }));
+    apply(m, botChoice(m.session, m.level, m.choices.length));
     step(m);
   }, delay);
 };
@@ -96,7 +99,7 @@ const step = (m: Match): void => {
   m.told = m.logs.length;
   m.waiting = botTurn && botActed && !automatic;
   draw(m);
-  hooks?.changed({ setup: m.setup, choices: m.choices }, m.session.decision === null);
+  hooks?.changed?.({ setup: m.setup, choices: m.choices }, m.session.decision === null);
   if (botTurn && !m.waiting) botMoves(m, botActed ? TELL_MS : THINK_MS);
 };
 const resume = (m: Match): void => {
@@ -111,38 +114,75 @@ const switchPace = (m: Match): void => {
   paint(m);
   if (automatic) resume(m);
 };
-export const startMatch = (setup: Setup, me: Side, choices: Choice[] = []): void => {
+export const startMatch = (setup: Setup, me: Side, level: Level, choices: Choice[] = []): void => {
   const logs: LogEntry[] = [];
   const session = replay({ setup, choices }, cards, (e) => logs.push(e));
-  match = { session, setup, choices: [...choices], logs, me, strike: null, clash: null, told: logs.length, waiting: false, note: "" };
+  const made: Match = {
+    session,
+    setup,
+    choices: [...choices],
+    logs,
+    me,
+    seer: me,
+    level,
+    strike: null,
+    clash: null,
+    told: logs.length,
+    waiting: false,
+    note: "",
+    driver: {
+      commit: (ids) => commit(made, ids),
+      bar: (table) => barHtml(made, table),
+      reveal: () => [me === 0 || !session.decision, me === 1 || !session.decision],
+      act: (name) => actLocally(made, name),
+      open: (id) => openLocally(made, id),
+      resume: () => resume(made),
+    },
+  };
+  match = made;
   plan = NO_PLAN;
-  step(match);
+  step(made);
+};
+export const showView = (m: View): void => {
+  match = m;
+  settleDraft(m);
+  m.told = m.logs.length;
+  draw(m);
+};
+export const repaint = (): void => {
+  if (match) paint(match);
 };
 
 const RESTING = new Set(["mulligan", "action", "attack", "arrange", "counter", "optional", "target", "order", "discard"]);
-const undo = (): void => {
-  if (!match) return;
-  const { setup, me } = match;
-  const choices = [...match.choices];
+const undo = (m: Match): void => {
+  const { setup, me, level } = m;
+  const choices = [...m.choices];
   while (choices.length) {
     choices.pop();
     if (choices.at(-1)?.id.startsWith("balik:")) continue;
     const { decision } = replay({ setup, choices }, cards);
     if (decision?.side === me && RESTING.has(decision.kind)) break;
   }
-  startMatch(setup, me, choices);
+  startMatch(setup, me, level, choices);
 };
-const cancelCall = (m: Match): void => startMatch(m.setup, m.me, m.choices.slice(0, callStart(m.choices)));
+const cancelCall = (m: Match): void => startMatch(m.setup, m.me, m.level, m.choices.slice(0, callStart(m.choices)));
 const canCancel = (m: Match): boolean => {
   const kind = myDecision(m)?.kind;
   return (kind === "sacrifice" || kind === "place") && callStart(m.choices) >= 0;
 };
 
-const buttonHtml = (b: Button): string => `<button class="btn ${b.main ? "main" : ""}" data-act="${esc(b.act)}">${esc(b.label)}</button>`;
+export const buttonHtml = (b: Button): string => `<button class="btn ${b.main ? "main" : ""}" data-act="${esc(b.act)}">${esc(b.label)}</button>`;
+export const newsHtml = (m: View): string => {
+  const last = moments(m.logs).at(-1);
+  return last && last.parts[0]?.tone !== "turn" ? `<ul class="feed">${momentHtml(last, m.seer)}</ul>` : "";
+};
+export const decisionHtml = (m: View, table: Table, extra = ""): string => {
+  const read = focus ? `<button class="btn only-phone" data-no="${esc(focus)}">Baca kartu</button>` : "";
+  return `<div class="say"><b>${esc(table.title)}</b><span class="${m.note ? "warn" : ""}">${esc(m.note || table.hint)}</span></div><div class="acts">${read}${extra}${table.buttons.map(buttonHtml).join("")}</div>`;
+};
 const barHtml = (m: Match, table: Table | null): string => {
   const { state } = m.session.game;
-  const last = moments(m.logs).at(-1);
-  const news = last && last.parts[0]?.tone !== "turn" ? `<ul class="feed">${momentHtml(last, m.me)}</ul>` : "";
+  const news = newsHtml(m);
   const undoing = `<button class="btn" id="undo" ${m.choices.length && (table || !m.session.decision) ? "" : "disabled"}>Batalin langkah</button>`;
   if (!m.session.decision) {
     const title = state.winner === m.me ? "Lu menang!" : state.winner === null ? "Seri" : "Lu kalah";
@@ -153,13 +193,11 @@ const barHtml = (m: Match, table: Table | null): string => {
     const next = automatic ? "" : `<button class="btn main" data-act="next" ${m.waiting ? "" : "disabled"}>Lanjut</button>`;
     return `<div class="say"><b>${state.active === m.me ? "Bot mikir mau bales" : "Giliran bot"}</b>${news}</div><div class="acts">${pace}${next}</div>`;
   }
-  const cancel = canCancel(m) ? buttonHtml({ act: "cancel", label: "Nggak jadi", main: false }) : undoing;
-  const read = focus ? `<button class="btn only-phone" data-no="${esc(focus)}">Baca kartu</button>` : "";
-  return `<div class="say"><b>${esc(table.title)}</b><span class="${m.note ? "warn" : ""}">${esc(m.note || table.hint)}</span></div><div class="acts">${read}${cancel}${table.buttons.map(buttonHtml).join("")}</div>`;
+  return decisionHtml(m, table, canCancel(m) ? buttonHtml({ act: "cancel", label: "Nggak jadi", main: false }) : undoing);
 };
 const focusHtml = (no: string): string =>
   no ? `<article class="info"><button class="card" data-no="${esc(no)}" aria-label="Perbesar ${esc(cards.get(no)?.name ?? no)}"><img src="${images[no] ?? ""}" alt=""></button><div>${cardHtml(no)}</div></article>` : `<p class="cap">Arahin ke kartu mana aja buat baca efeknya.</p>`;
-const trayHtml = (m: Match, tray: NonNullable<Table["tray"]>): string =>
+const trayHtml = (m: View, tray: NonNullable<Table["tray"]>): string =>
   `<h3>${esc(tray.title)}</h3><div class="choices">${tray.options
     .filter((o) => o.uids?.length)
     .map((o) => {
@@ -169,7 +207,7 @@ const trayHtml = (m: Match, tray: NonNullable<Table["tray"]>): string =>
     .join("")}</div>`;
 
 const spotNode = (spot: string): HTMLElement | null => byId("table").querySelector<HTMLElement>(`[data-spot="${spot}"]`);
-const goalNode = (m: Match, goal: Goal): HTMLElement | null => {
+const goalNode = (m: View, goal: Goal): HTMLElement | null => {
   const half = `.half.s${goal.mine ? m.me : other(m.me)}`;
   return byId("table").querySelector<HTMLElement>(goal.place === "BASE" ? `${half} .baseplate` : `${half} .${goal.place}`);
 };
@@ -205,7 +243,7 @@ const revealGoals = (): void => {
   const shift = below > 0 ? below : Math.min(0, top);
   if (shift) window.scrollBy({ top: shift, behavior: window.matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" });
 };
-const paint = (m: Match): void => {
+const paint = (m: View): void => {
   const table = tableNow(m);
   const root = byId("table");
   for (const name of ["can", "may", "picked", "marked", "goal"]) root.querySelectorAll(`.${name}`).forEach((n) => n.classList.remove(name));
@@ -225,7 +263,7 @@ const paint = (m: Match): void => {
       Object.entries({ "data-reach": "", tabindex: "0", role: "button", "aria-label": `${goal.mine ? "" : "Serang "}${goal.place.replace("_L", " kiri").replace("_R", " kanan")}${goal.badge ? `, ${goal.badge}` : ""}` }).forEach(([k, v]) => node.setAttribute(k, v));
     }
   }
-  byId("bar").innerHTML = barHtml(m, table);
+  byId("bar").innerHTML = m.driver.bar(table);
   byId("bar").classList.toggle("mine", table !== null);
   const bubble = byId("bubble");
   bubble.hidden = !table?.bubble.length;
@@ -238,12 +276,12 @@ const paint = (m: Match): void => {
   placeAim();
   revealGoals();
 };
-const draw = (m: Match): void => {
-  const { decision, game } = m.session;
+const draw = (m: View): void => {
+  const { game } = m.session;
   const state = draft.layout ? withLayout(game.state, m.me, draft.layout) : game.state;
   redraw({
     root: byId("table"),
-    html: matHtml(state, m.me, [m.me === 0 || !decision, m.me === 1 || !decision], new Set()),
+    html: matHtml(state, m.me, m.driver.reveal(), new Set()),
     state,
     pictures: images,
     animate: true,
@@ -251,14 +289,16 @@ const draw = (m: Match): void => {
     fit: fitHands,
   });
   m.strike = null;
-  byId("events").innerHTML = recentHtml(m.logs, m.me);
+  byId("events").innerHTML = recentHtml(m.logs, m.seer);
   paint(m);
 };
 
-const follow = (m: Match, outcome: Outcome | null): boolean => {
+const follow = (m: View, outcome: Outcome | null): boolean => {
   if (!outcome) return false;
-  if ("move" in outcome) commit(m, outcome.move.ids, outcome.move.plan);
-  else {
+  if ("move" in outcome) {
+    plan = outcome.move.plan;
+    m.driver.commit(outcome.move.ids);
+  } else {
     const rearranged = outcome.draft.layout !== draft.layout;
     draft = outcome.draft;
     if (draft.picked) focus = cardOf(m.session.game.state, Number(draft.picked.split("-")[1]))?.no ?? focus;
@@ -267,7 +307,7 @@ const follow = (m: Match, outcome: Outcome | null): boolean => {
   }
   return true;
 };
-const goalAt = (m: Match, node: Element): Goal | null => {
+const goalAt = (m: View, node: Element): Goal | null => {
   const half = node.closest(".half");
   const holder = node.closest(".slot,.baseplate");
   if (!half || !holder) return null;
@@ -284,13 +324,23 @@ const tap = (node: Element): boolean => {
   const spot = node.closest<HTMLElement>("[data-spot]")?.dataset.spot;
   return spot !== undefined && follow(m, tapSpot(m.session.game, decision, draft, m.me, spot));
 };
+const actLocally = (m: Match, name: string): boolean => {
+  if (name === "again") hooks?.again?.({ ...m.setup, seed: Math.floor(Math.random() * 2 ** 31), first: other(m.setup.first) });
+  else if (name === "cancel") cancelCall(m);
+  else if (name === "next") resume(m);
+  else if (name === "pace") switchPace(m);
+  else return false;
+  return true;
+};
+const openLocally = (m: Match, id: string): boolean => {
+  if (id === "undo") undo(m);
+  else if (id === "watch") hooks?.watch?.({ setup: m.setup, choices: m.choices });
+  else return false;
+  return true;
+};
 const act = (name: string): void => {
   const m = match;
-  if (!m) return;
-  if (name === "again") return hooks?.again({ ...m.setup, seed: Math.floor(Math.random() * 2 ** 31), first: other(m.setup.first) });
-  if (name === "cancel") return cancelCall(m);
-  if (name === "next") return resume(m);
-  if (name === "pace") return switchPace(m);
+  if (!m || m.driver.act(name)) return;
   const decision = myDecision(m);
   if (decision) follow(m, press(m.session.game, decision, draft, plan, m.me, name));
 };
@@ -315,13 +365,12 @@ const open = (node: Element): void => {
   const hit = node.closest<HTMLElement>("button");
   const m = match;
   if (!hit || !m) return;
-  if (hit.id === "undo") return undo();
-  if (hit.id === "watch") return hooks?.watch({ setup: m.setup, choices: m.choices });
+  if (m.driver.open(hit.id)) return;
   if (hit.dataset.pile) return hooks?.pile(hit.dataset.title ?? "", split(hit.dataset.pile));
   if (hit.dataset.no) hooks?.zoom(hit.dataset.no, split(hit.dataset.under));
 };
 
-export const mountTable = (panel: HTMLElement, given: Hooks): (() => void) => {
+export const mountTable = (panel: HTMLElement, given: Peeks & Partial<Hooks>): (() => void) => {
   const stop = new AbortController();
   const { signal } = stop;
   hooks = given;
@@ -373,7 +422,7 @@ export const mountTable = (panel: HTMLElement, given: Hooks): (() => void) => {
   }, { signal });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowRight" && match && !panel.hidden && !(event.target as HTMLElement).matches("input,select")) resume(match);
+    if (event.key === "ArrowRight" && match && !panel.hidden && !(event.target as HTMLElement).matches("input,select")) match.driver.resume();
   }, { signal });
 
   byId("table").addEventListener("pointerdown", (event) => {

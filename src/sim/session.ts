@@ -1,7 +1,7 @@
 import { installScripts, type Script } from "./engine.js";
 import { play } from "./flow.js";
 import { expand } from "./decks.js";
-import { SCRIPTS } from "./scripts.js";
+import { SCRIPTS } from "./library.js";
 import { type Card, type Cards, type Decision, type Game, type LogEntry, type Modifier, type Player, type Side, type State, type Unit } from "./model.js";
 
 installScripts(SCRIPTS);
@@ -15,7 +15,7 @@ const admit = (cards: Cards): void => {
 };
 export const isPlayable = (cards: Cards, no: string): boolean => SCRIPTS.has(no) || cards.get(no)?.text === "";
 
-export type Setup = { seed: number; decks: [string, string]; names: [string, string]; first: Side; freeHand?: Side };
+export type Setup = { seed: number; decks: [string, string]; names: [string, string]; first: Side; freeHand?: Side | "both" };
 export type Choice = { id: string; why?: string };
 export type GameRecord = { setup: Setup; choices: Choice[] };
 
@@ -51,19 +51,25 @@ export const newState = (setup: Setup): State => ({
   skipBattle: false,
   counterCalled: [false, false],
   uses: {},
+  memo: {},
+  callsBy: [0, 0],
+  attackLog: [],
   winner: null,
   endReason: null,
   freeHand: setup.freeHand,
 });
 
 const cloneMods = (mods: Modifier[]): Modifier[] => mods.map((m) => ({ ...m }));
-const cloneUnit = (u: Unit): Unit => ({ ...u, attached: [...u.attached], mods: cloneMods(u.mods), autos: cloneMods(u.autos) });
+const cloneUnit = (u: Unit): Unit => ({ ...u, attached: [...u.attached], mods: cloneMods(u.mods), autos: cloneMods(u.autos), flags: u.flags.map((f) => ({ ...f })), autoFlags: [...u.autoFlags] });
 const clonePlayer = (p: Player): Player => ({ ...p, deck: [...p.deck], hand: [...p.hand], retreat: [...p.retreat], void: [...p.void], units: p.units.map(cloneUnit) });
 export const cloneState = (s: State): State => ({
   ...s,
   players: [clonePlayer(s.players[0]), clonePlayer(s.players[1])],
   counterCalled: [s.counterCalled[0], s.counterCalled[1]],
   uses: { ...s.uses },
+  memo: { ...s.memo },
+  callsBy: [s.callsBy[0], s.callsBy[1]],
+  attackLog: s.attackLog.map((a) => ({ ...a })),
 });
 
 const silent = (): void => undefined;

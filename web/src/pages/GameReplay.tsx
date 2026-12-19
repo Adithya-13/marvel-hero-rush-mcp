@@ -1,23 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { other } from "../../../src/sim/model.js";
+import { strikeOf } from "../../../src/room/clash.js";
+import { other, type Side } from "../../../src/sim/model.js";
 import type { GameRecord } from "../../../src/sim/session.js";
 import { loadGame, removeGame, type Catalog } from "../data.js";
-import { redraw, settle, strikeOf } from "../play/motion.js";
+import { redraw, settle } from "../play/motion.js";
 import { buildSteps, moveLines, pickedOption, relatedCards, type Step } from "../play/replay.js";
 import { readGame } from "../play/saved.js";
 import { adoptCatalog, cardHtml, cards as tableCards, fitHands, images, logHtml, matHtml } from "../play/view.js";
 import { useCardPeek } from "./CardPeek.js";
 import { Dialog } from "./Dialog.js";
 
-type Source = { title: string; record: GameRecord; stored: boolean };
+type Source = { title: string; record: GameRecord; stored: boolean; seat: Side; won: boolean | null };
 type Found = { state: "loading" } | { state: "missing" } | { state: "failed" } | { state: "ready"; source: Source };
 const PLAY_MS = 2600;
 export const LAST_GAME = "terakhir";
 
-const outcomeOf = (steps: Step[]): string => {
+const outcomeOf = (steps: Step[], { seat, won }: Source): string => {
   const last = steps.at(-1)?.state;
   if (!last) return "";
-  if (last.winner === null) return last.endReason ? `Seri (${last.endReason})` : "Game ini belum selesai";
+  if (last.winner === null) {
+    if (last.endReason) return `Seri (${last.endReason})`;
+    if (won === null) return "Game ini belum selesai";
+    return `${last.players[won ? seat : other(seat)].name} menang, ${last.players[won ? other(seat) : seat].name} berhenti di tengah jalan`;
+  }
   const winner = last.players[last.winner];
   return `${winner.name} menang ${winner.points}-${last.players[other(last.winner)].points}, ${last.turn} giliran (${last.endReason ?? ""})`;
 };
@@ -47,7 +52,7 @@ const Viewer = ({ catalog, source, id }: { catalog: Catalog; source: Source; id:
     const forward = at === shownAt.current + 1;
     redraw({
       root: mat.current,
-      html: matHtml(step.state, 0, [true, true], new Set(pickedOption(step)?.uids ?? [])),
+      html: matHtml(step.state, source.seat, [true, true], new Set(pickedOption(step)?.uids ?? [])),
       state: step.state,
       pictures: images,
       animate: shownAt.current >= 0,
@@ -116,7 +121,7 @@ const Viewer = ({ catalog, source, id }: { catalog: Catalog; source: Source; id:
           <p class="lead">
             <b>{source.title}</b>
             <br />
-            <span class="cap">{outcomeOf(steps)}</span>
+            <span class="cap">{outcomeOf(steps, source)}</span>
           </p>
           <div class="nav">
             <input type="range" min="0" max={last} value={at} aria-label="Langkah" onInput={(event) => stop(() => go(Number((event.target as HTMLInputElement).value)))()} />
@@ -252,11 +257,11 @@ export const GameReplay = ({ catalog, id }: { catalog: Catalog; id: string }) =>
     setFound({ state: "loading" });
     if (id === LAST_GAME) {
       const local = readGame();
-      return setFound(local ? { state: "ready", source: { title: `${local.myDeck} lawan ${local.foeDeck}`, record: local.record, stored: false } } : { state: "missing" });
+      return setFound(local ? { state: "ready", source: { title: `${local.myDeck} lawan ${local.foeDeck}`, record: local.record, stored: false, seat: 0, won: null } } : { state: "missing" });
     }
     let current = true;
     loadGame(id).then(
-      (game) => current && setFound(game ? { state: "ready", source: { title: `${game.myDeck} lawan ${game.foeDeck}`, record: game.record, stored: true } } : { state: "missing" }),
+      (game) => current && setFound(game ? { state: "ready", source: { title: `${game.myDeck} lawan ${game.foeDeck}`, record: game.record, stored: true, seat: game.record.seat ?? 0, won: game.outcome === "draw" ? null : game.outcome === "win" } } : { state: "missing" }),
       () => current && setFound({ state: "failed" }),
     );
     return () => {

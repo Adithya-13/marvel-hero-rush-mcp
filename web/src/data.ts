@@ -1,6 +1,9 @@
 import type { Card } from "../../src/cards/schema.js";
 import type { CardList } from "../../src/deck/schema.js";
 import type { GameSummary, SavedGame } from "../../src/game/schema.js";
+import type { LoggedMatch } from "../../src/match/schema.js";
+import type { DeckPick } from "../../src/room/schema.js";
+import type { NewMatch } from "../../src/web/matches.js";
 
 export type Catalog = { cards: Card[]; byNumber: Map<string, Card>; series: string[] };
 export type Account = { user: { name: string } | null; providers: string[] };
@@ -75,6 +78,26 @@ export const saveGame = async (game: SavedGame): Promise<void> => {
 export const removeGame = async (id: string): Promise<void> => {
   const response = await fetch(`/api/games/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (!response.ok) throw new Error(`games: ${response.status}`);
+};
+
+export const loadMatches = async (): Promise<LoggedMatch[]> => ((await (await get("/api/matches")).json()) as { matches: LoggedMatch[] }).matches;
+
+export const saveMatch = async (match: NewMatch): Promise<void> => {
+  const response = await fetch("/api/matches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(match) });
+  if (!response.ok) throw new Error(`matches: ${response.status}`);
+};
+
+export const removeMatch = async (id: number): Promise<void> => {
+  const response = await fetch(`/api/matches/${id}`, { method: "DELETE" });
+  if (!response.ok) throw new Error(`matches: ${response.status}`);
+};
+
+export const createRoom = async (pick: DeckPick): Promise<string> => {
+  const response = await fetch("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pick) });
+  if (response.status === 429) throw new Error("Kebanyakan bikin ruang. Tunggu semenit, terus coba lagi.");
+  const answer = (await response.json()) as { code?: string; error?: string };
+  if (!response.ok || !answer.code) throw new Error(answer.error ?? "Ruangnya gagal dibikin. Coba lagi.");
+  return answer.code;
 };
 
 export const logout = async (): Promise<void> => {

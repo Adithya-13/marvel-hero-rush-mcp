@@ -107,7 +107,7 @@ describe("web routes", () => {
     expect(statuses).toEqual([404, 404, 404]);
   });
 
-  it.each(["/api/collection", "/api/decks", "/api/games", "/api/games/abc"])("keeps %s for signed-in players", async (path) => {
+  it.each(["/api/collection", "/api/decks", "/api/games", "/api/games/abc", "/api/matches", "/api/matches/1"])("keeps %s for signed-in players", async (path) => {
     const response = await handleWeb(new Request(`https://site.test${path}`), environment());
     expect(response?.status).toBe(401);
   });

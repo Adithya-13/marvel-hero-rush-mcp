@@ -6,7 +6,9 @@ import { handleDecks } from "./decks.js";
 import { handleGames } from "./games.js";
 import { isSameOrigin, json } from "./http.js";
 import { beginLogin, finishLogin, isPendingLogin, signedIn } from "./login.js";
+import { handleMatches } from "./matches.js";
 import { isProviderId, providerFor, providerIds } from "./providers.js";
+import { handleRooms } from "./rooms.js";
 import { endSession, readSession } from "./session.js";
 
 const describeAccount = async (request: Request, environment: Environment): Promise<Response> => {
@@ -44,6 +46,10 @@ export const handleWeb = async (request: Request, environment: Environment): Pro
   if (first === "api" && second === "games" && rest.length === 0) {
     return handleGames(request, environment, third ? decodeURIComponent(third) : null);
   }
+  if (first === "api" && second === "matches" && rest.length === 0) {
+    return handleMatches(request, environment, third || null);
+  }
+  if (first === "api" && second === "rooms" && rest.length === 0) return handleRooms(request, environment, third || null);
   if (first === "logout" && !second) {
     if (request.method !== "POST" || !isSameOrigin(request)) return json({ error: "Forbidden" }, 403);
     const cleared = await endSession(environment.OAUTH_KV, request);

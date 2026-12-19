@@ -6,6 +6,8 @@ import {
   at,
   base,
   battle,
+  blockTimes,
+  callable,
   def,
   discardFromHand,
   draw,
@@ -16,24 +18,32 @@ import {
   freePlaces,
   freeSlots,
   gainPoint,
+  handKeyword,
+  handLevel,
+  hasFlag,
   keyword,
   level,
-  levelSixLocked,
+  noteAttack,
+  payable,
   pickFaceDown,
   pickPlace,
   player,
   power,
   putUnit,
+  random,
   range,
+  reachable,
   relocate,
   retreatUnit,
   say,
-  script,
+  setClash,
   setFaceDown,
   short,
   takeFromHand,
   uniqueAllows,
   unitName,
+  type Clash,
+  type Target,
 } from "./engine.js";
 import {
   BASE_LIMIT,
@@ -42,6 +52,7 @@ import {
   TURN_CAP,
   depth,
   distance,
+  hasFreeHand,
   isBattle,
   isWing,
   other,
@@ -52,21 +63,14 @@ import {
   type Place,
   type Side,
   type Slot,
-  type State,
   type Steps,
   type LogEntry,
   type Unit,
 } from "./model.js";
 
-const random = (state: State): number => {
-  state.rng = (state.rng + 0x6d2b79f5) | 0;
-  let t = Math.imul(state.rng ^ (state.rng >>> 15), 1 | state.rng);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
-export const shuffle = (state: State, cards: Card[]): void => {
+export const shuffle = (g: Game, cards: Card[]): void => {
   for (let i = cards.length - 1; i > 0; i--) {
-    const j = Math.floor(random(state) * (i + 1));
+    const j = Math.floor(random(g) * (i + 1));
     const a = cards[i];
     const b = cards[j];
     if (a && b) [cards[i], cards[j]] = [b, a];
@@ -78,8 +82,7 @@ const worth = (g: Game, u: Unit): number =>
   u.faceDown ? 0.3 : power(g, u) / 1000 + range(g, u) * 0.4 + (u.place === "BASE" ? 0 : u.place === "BACK" ? 1.5 : 2.5) + u.attached.length * 2;
 
 export const payments = (g: Game, side: Side, card: Card, need: number): Payment[] => {
-  const locked = levelSixLocked(g, side);
-  const open = player(g, side).units.filter((u) => !u.faceDown && level(g, u) > 0 && !(locked && level(g, u) === 6));
+  const open = player(g, side).units.filter((u) => !u.faceDown && level(g, u) > 0 && payable(g, side, u));
   const hidden = base(g, side).filter((u) => u.faceDown);
   const found: Payment[] = [];
   const walk = (index: number, left: number, chosen: Unit[]): void => {
@@ -100,7 +103,8 @@ export const payments = (g: Game, side: Side, card: Card, need: number): Payment
 };
 
 const canCall = (g: Game, side: Side, card: Card): boolean => {
-  const lv = def(g, card).level;
+  if (!callable(g, card)) return false;
+  const lv = handLevel(g, card);
   if (lv <= 3) return freePlaces(g, side).length > 0 && uniqueAllows(g, side, card);
   return payments(g, side, card, lv).length > 0;
 };
@@ -116,7 +120,9 @@ function* pickHidden(g: Game, side: Side, count: number): Steps<Unit[]> {
 }
 
 function* call(g: Game, side: Side, card: Card): Steps {
-  const lv = def(g, card).level;
+  const lv = handLevel(g, card);
+  let cost = 0;
+  g.state.callsBy[side] += 1;
   if (lv > 3) {
     const choices = payments(g, side, card, lv);
     const options = choices.map((p): Option => {
@@ -128,11 +134,12 @@ function* call(g: Game, side: Side, card: Card): Steps {
     const paid = choices.find((p) => p.id === id)?.units ?? [];
     const open = paid.filter((u) => !u.faceDown);
     const hidden = yield* pickHidden(g, side, paid.length - open.length);
+    cost = open.length + hidden.length;
     for (const unit of [...open, ...hidden]) retreatUnit(g, unit, "rule", side);
   }
   const place = yield* pickPlace(g, side, card, freePlaces(g, side));
   takeFromHand(g, card);
-  putUnit(g, side, card, place, true);
+  putUnit(g, side, card, place, true, { from: "HAND", paid: cost });
   yield* flush(g);
 }
 
@@ -148,8 +155,9 @@ const callHint = (g: Game, side: Side, card: Card): number => {
   const d = def(g, card);
   const open = freeSlots(g, side);
   const urgent = open.some((s) => s !== "BACK");
-  if (d.level <= 3) return open.length ? (urgent ? 50 : 22) + d.power / 1000 + d.range : 4;
-  const cheapest = payments(g, side, card, d.level)[0];
+  const lv = handLevel(g, card);
+  if (lv <= 3) return open.length ? (urgent ? 50 : 22) + d.power / 1000 + d.range : 4;
+  const cheapest = payments(g, side, card, lv)[0];
   return cheapest ? 8 + d.power / 400 + d.range * 1.5 - cheapest.cost * 2 - (urgent ? 4 : 0) : -50;
 };
 const moveHint = (g: Game, u: Unit, to: Place): number => {
@@ -168,17 +176,17 @@ const actionOptions = (g: Game, side: Side): Option[] => {
   }
   if (state.calls < limit) {
     for (const c of hand) {
-      if (canCall(g, side, c)) options.push({ id: `panggil:${c.uid}`, label: `Panggil ${short(g, c)} (Lv${def(g, c).level}, Power ${def(g, c).power}, R${def(g, c).range})`, hint: callHint(g, side, c), uids: [c.uid] });
+      if (canCall(g, side, c)) options.push({ id: `panggil:${c.uid}`, label: `Panggil ${short(g, c)} (Lv${handLevel(g, c)}, Power ${def(g, c).power}, R${def(g, c).range})`, hint: callHint(g, side, c), uids: [c.uid] });
     }
   }
-  for (const { source, index, action } of activations(g, side, false)) {
-    options.push({ id: `efek:${source.card.uid}:${index}`, label: `Efek ${short(g, source.card)}: ${action.label}`, hint: action.hint?.(g, source) ?? 15, uids: [source.card.uid] });
+  for (const { source, key, action } of activations(g, side, false)) {
+    options.push({ id: `efek:${source.card.uid}:${key}`, label: `Efek ${short(g, source.card)}: ${action.label}`, hint: action.hint?.(g, source) ?? 15, uids: [source.card.uid] });
   }
   for (const u of player(g, side).units) {
-    if (u.faceDown || u.placedTurn === state.turn || u.movedTurn === state.turn) continue;
+    if (u.faceDown || u.placedTurn === state.turn || u.movedTurn === state.turn || hasFlag(u, "noMove")) continue;
     const targets = u.place === "BASE" ? places.filter((p): p is Place => p !== "BASE") : places.filter((p) => p === "BASE");
     for (const to of targets) {
-      if (state.freeHand !== side && to === "WING_R" && targets.includes("WING_L")) continue;
+      if (!hasFreeHand(state, side) && to === "WING_R" && targets.includes("WING_L")) continue;
       options.push({ id: `pindah:${u.card.uid}:${to}`, label: `Pindahkan ${unitName(g, u)} dari ${placeLabel[u.place]} ke ${placeLabel[to]}`, hint: moveHint(g, u, to), uids: [u.card.uid], slot: to });
     }
   }
@@ -212,8 +220,8 @@ function* actionPhase(g: Game, side: Side): Steps {
         yield* flush(g);
       }
     } else if (verb === "efek") {
-      const found = activations(g, side, false).find((a) => a.source.card.uid === uid && a.index === Number(second));
-      if (found) yield* activate(g, found.source, found.index);
+      const found = activations(g, side, false).find((a) => a.source.card.uid === uid && a.key === second);
+      if (found) yield* activate(g, found);
     }
   }
 }
@@ -266,7 +274,7 @@ function* arrange(g: Game, side: Side): Steps {
     };
     return `FRONT ${held("FRONT")} | WING ${held("WING_L")}, ${held("WING_R")} | BACK ${held("BACK")}`;
   };
-  const choices = layouts(units, g.state.freeHand === side);
+  const choices = layouts(units, hasFreeHand(g.state, side));
   const keep: Option = { id: "tetap", label: "Posisi tetap", hint: layoutScore(g, side, new Map(units.map((u) => [u, u.place as Slot]))) + 0.01 };
   const options = [keep, ...choices.map((l): Option => ({ id: layoutId(l), label: label(l), hint: layoutScore(g, side, l) }))];
   const id = yield* ask(g, side, "arrange", "Atur ulang posisi sebelum nyerang?", options, { checkpoint: true });
@@ -278,15 +286,6 @@ function* arrange(g: Game, side: Side): Steps {
   yield* flush(g);
 }
 
-type Target = { slot: Slot; uid: number | null; unit?: Unit | undefined };
-const reachable = (g: Game, attacker: Unit): Target[] => {
-  if (!isBattle(attacker.place) || attacker.faceDown) return [];
-  const from = attacker.place;
-  return SLOTS.filter((slot) => distance(from, slot) <= range(g, attacker)).map((slot) => {
-    const unit = at(g, other(attacker.side), slot);
-    return { slot, uid: unit?.card.uid ?? null, unit };
-  });
-};
 const attackHint = (g: Game, attacker: Unit, target: Target): number => {
   const foe = target.uid === null ? undefined : findUnit(g, target.uid);
   if (!foe) return 10;
@@ -296,18 +295,13 @@ const attackHint = (g: Game, attacker: Unit, target: Target): number => {
 };
 const targetLabel = (g: Game, target: Target): string => {
   const foe = target.uid === null ? undefined : findUnit(g, target.uid);
+  if (target.air) return `${placeLabel[target.slot]} lewat udara, dapat poin`;
   return foe ? `${unitName(g, foe)} di ${placeLabel[target.slot]} (Power ${power(g, foe)})` : `slot kosong ${placeLabel[target.slot]}`;
 };
 
-const current = (g: Game, attacker: Unit, target: Target): Target | null => {
-  if (target.uid === null) return at(g, other(attacker.side), target.slot) ? null : target;
-  const foe = findUnit(g, target.uid);
-  return foe && foe === target.unit && isBattle(foe.place) && !foe.faceDown ? { slot: foe.place, uid: target.uid, unit: foe } : null;
-};
-const valid = (g: Game, attacker: Unit, target: Target): Target | null => {
-  const now = current(g, attacker, target);
-  return now && isBattle(attacker.place) && distance(attacker.place, now.slot) <= range(g, attacker) ? now : null;
-};
+const sameTarget = (a: Target, b: Target): boolean => (a.unit ? a.unit === b.unit : b.uid === null && a.slot === b.slot);
+const valid = (g: Game, attacker: Unit, target: Target): Target | null => reachable(g, attacker).find((t) => sameTarget(target, t)) ?? null;
+const targetId = (t: Target): string => (t.air ? `${t.slot}:air` : t.slot);
 
 const losing = (g: Game, side: Side, attacker: Unit, target: Target): boolean => {
   if (attacker.side === side) return false;
@@ -315,7 +309,6 @@ const losing = (g: Game, side: Side, attacker: Unit, target: Target): boolean =>
   return !foe || power(g, attacker) >= power(g, foe);
 };
 
-type Clash = { attacker: Unit; target: Target; answered: boolean };
 const landing = (g: Game, { attacker, target }: Clash): boolean => {
   const foe = target.uid === null ? undefined : findUnit(g, target.uid);
   return !foe || power(g, attacker) > power(g, foe);
@@ -328,26 +321,26 @@ const counterPrompt = (g: Game, side: Side, clash: Clash | null): string => {
     : `${attacker} nyerang ${targetLabel(g, clash.target)}. Balas?`;
 };
 function* counterAction(g: Game, side: Side, clash: Clash | null): Steps<"lewat" | "aksi"> {
-  if (clash && clash.attacker.side === side && g.state.freeHand === side && !clash.answered && landing(g, clash)) return "lewat";
+  if (clash && clash.attacker.side === side && hasFreeHand(g.state, side) && !clash.answered && landing(g, clash)) return "lewat";
   const danger = clash ? losing(g, side, clash.attacker, clash.target) : false;
   const openFront = freeSlots(g, side).some((s) => s !== "BACK");
   const options: Option[] = [];
   if (!g.state.counterCalled[side]) {
     for (const card of distinctHand(g, side)) {
-      if ((script(card.no).keywords ?? []).includes("COUNTER") && canCall(g, side, card)) {
+      if (handKeyword(g, card, "COUNTER") && canCall(g, side, card)) {
         const useful = clash ? danger && clash.target.uid === null : side !== g.state.active && openFront;
         options.push({ id: `counter:${card.uid}`, label: `COUNTER: panggil ${short(g, card)}`, hint: useful ? 3 : -2, uids: [card.uid] });
       }
     }
   }
-  for (const { source, index, action } of activations(g, side, true)) {
-    options.push({ id: `efek:${source.card.uid}:${index}`, label: `Efek ${short(g, source.card)}: ${action.label}`, hint: danger || side !== g.state.active ? (action.hint?.(g, source) ?? 2) : 0.2, uids: [source.card.uid] });
+  for (const { source, key, action } of activations(g, side, true)) {
+    options.push({ id: `efek:${source.card.uid}:${key}`, label: `Efek ${short(g, source.card)}: ${action.label}`, hint: danger || side !== g.state.active ? (action.hint?.(g, source) ?? 2) : 0.2, uids: [source.card.uid] });
   }
   if (clash && clash.attacker.side !== side) {
     for (const unit of battle(g, side)) {
       const used = g.state.uses[`${unit.card.uid}:block`] ?? 0;
-      if (!keyword(g, unit, "BLOCK") || used > 0 || unit.card.uid === clash.target.uid || !isBattle(unit.place)) continue;
-      if (distance(clash.attacker.place as Slot, unit.place) > range(g, clash.attacker)) continue;
+      if (!keyword(g, unit, "BLOCK") || used >= blockTimes(g, unit) || unit.card.uid === clash.target.uid || !isBattle(unit.place)) continue;
+      if (!reachable(g, clash.attacker).some((t) => t.unit === unit)) continue;
       options.push({ id: `block:${unit.card.uid}`, label: `BLOCK pakai ${unitName(g, unit)} (Power ${power(g, unit)})`, hint: danger && power(g, unit) > power(g, clash.attacker) ? 5 : danger && clash.target.uid === null ? 2 : -1, uids: [unit.card.uid] });
     }
   }
@@ -366,15 +359,16 @@ function* counterAction(g: Game, side: Side, clash: Clash | null): Steps<"lewat"
   } else if (verb === "block" && clash) {
     const unit = findUnit(g, uid);
     if (unit && isBattle(unit.place)) {
-      g.state.uses[`${uid}:block`] = 1;
+      g.state.uses[`${uid}:block`] = (g.state.uses[`${uid}:block`] ?? 0) + 1;
       clash.target = { slot: unit.place, uid, unit };
+      noteAttack(g, clash.attacker, clash.target);
       say(g, side, "play", `BLOCK! Serangan dialihkan ke ${unitName(g, unit)}`, { cards: [unit.card.no], act: "BLOCK!", lead: true });
       emit(g, { type: "attacked", uid, side, attacker: clash.attacker });
       yield* flush(g);
     }
   } else {
-    const found = activations(g, side, true).find((a) => a.source.card.uid === uid && a.index === Number(second));
-    if (found) yield* activate(g, found.source, found.index);
+    const found = activations(g, side, true).find((a) => a.source.card.uid === uid && a.key === second);
+    if (found) yield* activate(g, found);
   }
   return "aksi";
 }
@@ -389,10 +383,11 @@ function* retarget(g: Game, attacker: Unit): Steps<Target | null> {
     say(g, attacker.side, "fight", `${unitName(g, attacker)} nggak punya target lagi, serangan batal`, { cards: [attacker.card.no], act: "serangan batal" });
     return null;
   }
-  const options = targets.map((t): Option => ({ id: `target:${t.slot}`, label: targetLabel(g, t), hint: attackHint(g, attacker, t), slot: t.slot }));
+  const options = targets.map((t): Option => ({ id: `target:${targetId(t)}`, label: targetLabel(g, t), hint: attackHint(g, attacker, t), slot: t.slot }));
   const id = yield* ask(g, attacker.side, "target", `${unitName(g, attacker)} harus pilih target baru`, options, { source: attacker.card.no });
-  const target = targets.find((t) => `target:${t.slot}` === id) ?? null;
+  const target = targets.find((t) => `target:${targetId(t)}` === id) ?? null;
   if (target) {
+    noteAttack(g, attacker, target);
     say(g, attacker.side, "fight", `Target ganti ke ${targetLabel(g, target)}`, aim("ganti target ke", target));
     if (target.uid !== null) emit(g, { type: "attacked", uid: target.uid, side: other(attacker.side), attacker });
     yield* flush(g);
@@ -400,14 +395,30 @@ function* retarget(g: Game, attacker: Unit): Steps<Target | null> {
   return target;
 }
 
+const strike = (g: Game, attacker: Unit, slot: Slot): void => {
+  gainPoint(g, attacker.side, keyword(g, attacker, "ONSLAUGHT") ? 2 : 1);
+  emit(g, { type: "weakness", uid: attacker.card.uid, side: attacker.side, slot });
+};
+
 function* clashSteps(g: Game, attacker: Unit, first: Target): Steps {
+  const clash: Clash = { attacker, target: first, answered: false };
+  setClash(g, clash);
+  try {
+    yield* fight(g, clash);
+  } finally {
+    setClash(g, null);
+  }
+}
+
+function* fight(g: Game, clash: Clash): Steps {
+  const { attacker, target: first } = clash;
   const side = attacker.side;
   const foeSide = other(side);
   say(g, side, "fight", `${unitName(g, attacker)} (Power ${power(g, attacker)}) nyerang ${targetLabel(g, first)}`, { cards: [attacker.card.no], ...aim("nyerang", first), lead: true });
+  noteAttack(g, attacker, first);
   emit(g, { type: "attack", uid: attacker.card.uid, side, target: first.slot, unit: attacker });
   if (first.uid !== null) emit(g, { type: "attacked", uid: first.uid, side: foeSide, attacker });
   yield* flush(g);
-  const clash: Clash = { attacker, target: first, answered: false };
 
   let moved = false;
   const refresh = function* (): Steps<boolean> {
@@ -427,7 +438,7 @@ function* clashSteps(g: Game, attacker: Unit, first: Target): Steps {
 
   if (!(yield* refresh())) return;
   moved = false;
-  for (let passes = 0, turn = foeSide; passes < 2; turn = other(turn)) {
+  for (let passes = hasFlag(attacker, "noCounterStep") ? 2 : 0, turn = foeSide; passes < 2; turn = other(turn)) {
     const passed = (yield* counterAction(g, turn, clash)) === "lewat";
     passes = passed ? passes + 1 : 0;
     clash.answered ||= !passed && turn === foeSide;
@@ -439,9 +450,9 @@ function* clashSteps(g: Game, attacker: Unit, first: Target): Steps {
     }
   }
 
-  const foe = clash.target.uid === null ? undefined : findUnit(g, clash.target.uid);
+  const foe = clash.target.unit;
   if (!foe) {
-    gainPoint(g, side, keyword(g, attacker, "ONSLAUGHT") ? 2 : 1);
+    strike(g, attacker, clash.target.slot);
   } else {
     const mine = power(g, attacker);
     const theirs = power(g, foe);
@@ -451,21 +462,34 @@ function* clashSteps(g: Game, attacker: Unit, first: Target): Steps {
       to: [foe.card.no],
       lead: true,
     });
-    if (mine > theirs) emit(g, { type: "won", uid: attacker.card.uid, side });
-    if (theirs > mine) emit(g, { type: "won", uid: foe.card.uid, side: foeSide });
-    if (theirs >= mine) retreatUnit(g, attacker, "fight", foeSide);
-    if (mine >= theirs) retreatUnit(g, foe, "fight", side);
+    const [ours, hers] = [attacker.card.uid, foe.card.uid];
+    if (mine > theirs) emit(g, { type: "won", uid: ours, side, loser: hers, attacking: true });
+    if (theirs > mine) emit(g, { type: "won", uid: hers, side: foeSide, loser: ours, attacking: false });
+    if (mine === theirs) {
+      const [safe, safeFoe] = [hasFlag(attacker, "bothLoseSafe"), hasFlag(foe, "bothLoseSafe")];
+      if (!safe) retreatUnit(g, attacker, "fight", foeSide);
+      if (!safeFoe) retreatUnit(g, foe, "fight", side);
+      emit(g, { type: "bothLose", uid: ours, card: attacker.card, side, foe: hers });
+      emit(g, { type: "bothLose", uid: hers, card: foe.card, side: foeSide, foe: ours });
+    } else if (mine > theirs) {
+      const slot = clash.target.slot;
+      retreatUnit(g, foe, "fight", side, ours);
+      if (keyword(g, attacker, "ASSAULT")) strike(g, attacker, slot);
+    } else {
+      retreatUnit(g, attacker, "fight", foeSide, hers);
+    }
   }
   yield* flush(g);
 }
 
 const stageHolds = (stage: 0 | 1 | 2, place: Place): boolean => (stage === 0 ? place === "FRONT" : stage === 1 ? isWing(place) : place === "BACK");
 
+const attackLimit = (g: Game, u: Unit): number => 1 + u.extraAttacks + (keyword(g, u, "DOUBLE ATTACK") ? 1 : 0);
 function* attackPhase(g: Game, side: Side): Steps {
   while (g.state.phase === "attack") {
-    const ready = battle(g, side).filter((u) => stageHolds(g.state.stage, u.place) && u.attacks < 1 + u.extraAttacks && reachable(g, u).length > 0);
+    const ready = battle(g, side).filter((u) => stageHolds(g.state.stage, u.place) && u.attacks < attackLimit(g, u) && reachable(g, u, u.attacks + 1).length > 0);
     const options = ready.flatMap((u) =>
-      reachable(g, u).map((t): Option => ({ id: `serang:${u.card.uid}:${t.slot}`, label: `${unitName(g, u)} (Power ${power(g, u)}) nyerang ${targetLabel(g, t)}`, hint: attackHint(g, u, t), uids: [u.card.uid], slot: t.slot })),
+      reachable(g, u, u.attacks + 1).map((t): Option => ({ id: `serang:${u.card.uid}:${targetId(t)}`, label: `${unitName(g, u)} (Power ${power(g, u)}) nyerang ${targetLabel(g, t)}`, hint: attackHint(g, u, t), uids: [u.card.uid], slot: t.slot })),
     );
     const stageName = ["FRONT", "WING", "BACK"][g.state.stage] ?? "";
     const id = options.length
@@ -476,9 +500,9 @@ function* attackPhase(g: Game, side: Side): Steps {
       g.state.stage = g.state.stage === 0 ? 1 : 2;
       continue;
     }
-    const [, uid, slot] = id.split(":");
+    const [, uid, ...aimed] = id.split(":");
     const attacker = ready.find((u) => u.card.uid === Number(uid));
-    const target = attacker && reachable(g, attacker).find((t) => t.slot === slot);
+    const target = attacker && reachable(g, attacker, attacker.attacks + 1).find((t) => targetId(t) === aimed.join(":"));
     if (!attacker || !target) throw new Error(`Serangan ${id} tidak sah`);
     attacker.attacks += 1;
     yield* clashSteps(g, attacker, target);
@@ -491,23 +515,30 @@ function* counterPhase(g: Game, side: Side): Steps {
   }
 }
 
+const expireTurnEffects = (g: Game): void => {
+  for (const p of g.state.players) {
+    for (const u of p.units) Object.assign(u, { mods: [], flags: u.flags.filter((f) => f.until > g.state.turn) });
+  }
+};
 function* endPhase(g: Game, side: Side): Steps {
   emit(g, { type: "turnEnd", side });
   yield* flush(g);
-  for (const p of g.state.players) for (const u of p.units) u.mods = [];
+  expireTurnEffects(g);
   yield* flush(g);
   while (player(g, side).hand.length > HAND_LIMIT) {
     const hand = distinctHand(g, side);
     const options = hand.map((c): Option => ({ id: `c${c.uid}`, label: short(g, c), hint: -spareValue(g, c), uids: [c.uid] }));
     const id = yield* ask(g, side, "discard", "Tangan lebih dari 9, buang satu", options);
     const card = hand.find((c) => `c${c.uid}` === id);
-    if (card) discardFromHand(g, card);
+    if (card) discardFromHand(g, card, false);
   }
+  yield* flush(g);
+  expireTurnEffects(g);
 }
 
 function* setup(g: Game): Steps {
   const { state } = g;
-  for (const p of state.players) shuffle(state, p.deck);
+  for (const p of state.players) shuffle(g, p.deck);
   for (const side of [state.first, other(state.first)]) {
     player(g, side).hand.push(...player(g, side).deck.splice(0, 6));
   }
@@ -528,7 +559,7 @@ function* setup(g: Game): Steps {
     }
     if (back.length > 0) {
       player(g, side).hand.push(...player(g, side).deck.splice(0, back.length));
-      shuffle(state, player(g, side).deck);
+      shuffle(g, player(g, side).deck);
     }
     say(g, side, "info", `${player(g, side).name} ganti ${back.length} kartu awal`, { act: `ganti ${back.length} kartu awal` });
   }
@@ -539,7 +570,7 @@ function* turn(g: Game): Steps {
   const side = state.active;
   if (state.phase === "start") {
     if (state.turn > TURN_CAP) finish(g, null, `${TURN_CAP} giliran lewat`);
-    Object.assign(state, { calls: 0, based: false, skipBattle: false, counterCalled: [false, false], uses: {}, stage: 0 });
+    Object.assign(state, { calls: 0, based: false, skipBattle: false, counterCalled: [false, false], uses: {}, memo: {}, callsBy: [0, 0], attackLog: [], stage: 0 });
     for (const p of state.players) for (const u of p.units) Object.assign(u, { attacks: 0, extraAttacks: 0 });
     say(g, side, "turn", `Giliran ${state.turn}: ${player(g, side).name}`);
     emit(g, { type: "turnStart", side });
@@ -553,13 +584,16 @@ function* turn(g: Game): Steps {
     state.phase = state.turn === 1 || state.skipBattle ? "counter" : "arrange";
   }
   if (state.phase === "arrange") {
+    yield* flush(g);
     yield* arrange(g, side);
     state.phase = "attack";
+    yield* flush(g);
   }
   if (state.phase === "attack") {
     yield* attackPhase(g, side);
     state.counterCalled = [false, false];
     state.phase = "counter";
+    yield* flush(g);
   }
   yield* counterPhase(g, side);
   yield* endPhase(g, side);

@@ -7,6 +7,7 @@ import {
   at,
   coverUnit,
   def,
+  detach,
   discardFromHand,
   draw,
   findUnit,
@@ -105,7 +106,7 @@ const vanilla: Script = {};
 const doomCards = (g: Game, side: Side): number =>
   total(player(g, side).units.map((u) => (u.faceDown ? 0 : [u.card, ...u.attached].filter((c) => nameHas(g, c, "Doom")).length)));
 const attachedSelf = (s: Source): Unit | null => (s.attached ? s.unit : null);
-const powerIf = (zone: AutoEffect["zone"], mods: AutoEffect["mods"]): AutoEffect => ({ zone, mods });
+const powerIf = (zone: AutoEffect["zone"], mods: NonNullable<AutoEffect["mods"]>): AutoEffect => ({ zone, mods });
 const mill: Pick<Trigger, "can"> = { can: (g, s) => player(g, s.side).deck.length > 1 };
 
 const bots = (g: Game, cards: Card[]): Card[] => cards.filter((c) => isBot(g, c));
@@ -632,14 +633,14 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
           takeFromHand(g, card);
           setFaceDown(g, s.side, card, true);
         }
-        emit(g, { type: "revealed", side: s.side });
+        emit(g, { type: "revealed", side: s.side, card, from: "HAND" });
       },
     }],
     triggers: [{
       zone: "FIELD",
       on: "revealed",
       once: true,
-      when: (_g, s, ev) => ev.type === "revealed" && ev.side === s.side,
+      when: (_g, s, ev) => ev.type === "revealed" && ev.side === s.side && (ev.from ?? "HAND") === "HAND" && ev.card?.owner === s.side,
       can: (g, s) => player(g, s.side).hand.length < player(g, other(s.side)).hand.length,
       *run(g, s) {
         draw(g, s.side, 1);
@@ -699,10 +700,7 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
         const place = yield* pickPlace(g, s.side, s.card, freeSlots(g, s.side));
         if (!s.unit) return;
         if (s.attached) {
-          const host = s.unit;
-          host.attached = host.attached.filter((c) => c.uid !== s.card.uid);
-          player(g, s.side).units.push({ ...host, card: s.card, place, attached: [], attacks: 0, extraAttacks: 0, placedTurn: 0, movedTurn: g.state.turn, mods: [], autos: [] });
-          say(g, s.side, "effect", `${short(g, s.card)} lepas dari ${unitName(g, host)} ke ${placeLabel[place]}`, { cards: [s.card.no], act: `lepas ke ${placeLabel[place]}` });
+          detach(g, s.unit, s.card, place);
         } else {
           relocate(g, s.unit, place);
         }
@@ -760,15 +758,3 @@ const swapSpots = (g: Game, s: Source): { unit: Unit; card: Card }[] =>
       .filter((card) => card.owner === s.side && isBot(g, card) && def(g, card).name !== def(g, s.card).name)
       .map((card) => ({ unit, card })),
   );
-
-export const RULINGS: readonly string[] = [
-  "Kartu yang dipasang dari tangan dihitung masuk FIELD, jadi efek \"saat masuk FIELD\"-nya jalan (aturan 301.25.a).",
-  "Efek kartu yang terpasang tetap aktif di area tempat karakternya berada. Buku aturan nggak nulis ini terang-terangan.",
-  "Kartu yang terpasang ikut dihitung sebagai kartu di FIELD, termasuk buat UNIQUE dan hitungan nama Doom.",
-  "Ebony Maw SD06-004: Power lawan -1000, atau -2000 kalau dipanggil ke FRONT. Ini ikut teks Indonesia, teks Inggrisnya berarti -3000.",
-  "Falcon SD03-002 dan Leviathan SD06-012: kalau BASE lawan udah 6 kartu, karakter yang dipindah masuk RETREAT. Ini keputusan lu, buku aturan nggak nulis kasusnya.",
-  "Loki BP01-063 bisa jalan dari penurunan Power oleh efek siapa pun, termasuk Iceman sendiri.",
-  "UNIQUE dihitung dari nama lengkap termasuk judulnya, jadi dua Doctor Doom dengan judul beda boleh bareng.",
-  "Prototype BP02-093 yang terpasang tetap ngubah R semua karakter Doom di BATTLE.",
-  "ONSLAUGHT mengikuti teks di kartunya: serangan ke slot kosong dapat 2 Rush Point.",
-];

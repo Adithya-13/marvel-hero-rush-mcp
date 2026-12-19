@@ -10,13 +10,19 @@ export const keyMistakes = [
 
 export type KeyMistake = (typeof keyMistakes)[number];
 
+export const results = ["win", "loss", "draw"] as const;
+
+export type Result = (typeof results)[number];
+
 export type Match = {
   playedOn: string;
   deckName: string;
   opponentDeck: string;
   wentFirst: boolean;
-  result: "win" | "loss";
+  result: Result;
   keyMistake: KeyMistake;
   stuckCards: string[];
   notes: string;
 };
+
+export type LoggedMatch = Match & { id: number };

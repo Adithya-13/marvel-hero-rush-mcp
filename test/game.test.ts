@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import catalog from "../data/cards.json" with { type: "json" };
 import type { Card } from "../src/cards/schema.js";
 import { cardNumbersIn, savedGameSchema } from "../src/game/schema.js";
@@ -8,7 +8,8 @@ import { DECKS } from "../src/sim/decks.js";
 import { begin, choose, isPlayable, newState, replay, type GameRecord } from "../src/sim/session.js";
 import type { Catalog } from "../web/src/data.js";
 import { sampleDecks, sortDecks } from "../web/src/play/decks.js";
-import { finishedGame } from "../web/src/play/saved.js";
+import { botChoice, effort, levelOf, levels } from "../web/src/play/levels.js";
+import { finishedGame, readGame, storeGame } from "../web/src/play/saved.js";
 
 const all = catalog as Card[];
 const cards = toCards(all);
@@ -53,6 +54,47 @@ describe("saved games", () => {
   });
 });
 
+describe("bot levels", () => {
+  const { setup } = playOut(3);
+  const stubStorage = (stored: string | null) => {
+    const values = new Map(stored === null ? [] : [["mhr-game", stored]]);
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+    });
+  };
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it.each(levels.map(({ id }) => id))("picks a legal move on %s", (level) => {
+    const session = begin(newState(setup), cards);
+    for (let moves = 0; moves < 12 && session.decision; moves++) {
+      const id = botChoice(session, level, moves);
+      expect(session.decision.options.map((option) => option.id)).toContain(id);
+      choose(session, id);
+    }
+  });
+
+  it("thinks harder on every next level", () => {
+    const work = levels.map(({ id }) => effort[id].rollouts * effort[id].horizon * effort[id].width);
+    expect(work).toEqual([...work].sort((left, right) => left - right));
+  });
+
+  it("falls back to normal for games stored before levels existed", () => {
+    expect([levelOf(undefined), levelOf("ngawur"), levelOf("serius")]).toEqual(["normal", "normal", "serius"]);
+    stubStorage(JSON.stringify({ id: "tes-12345678", myDeck: "A", foeDeck: "B", record: { setup, choices: [] } }));
+    expect(readGame()?.level).toBe("normal");
+  });
+
+  it("keeps the level with the stored game but out of the saved record", () => {
+    stubStorage(null);
+    const record = playOut(3);
+    const game = { id: "tes-12345678", myDeck: "A", foeDeck: "B", level: "serius" as const, record };
+    storeGame(game);
+    expect(readGame()).toEqual(game);
+    expect(finishedGame(game, cards)).not.toHaveProperty("level");
+  });
+});
+
 describe("decks the bot can play", () => {
   it("knows every card in the sample decks", () => {
     const numbers = DECKS.flatMap((deck) => cardNumbersIn(deck.cards));
@@ -70,7 +112,7 @@ describe("decks the bot can play", () => {
     const { ready, blocked } = sortDecks(
       [
         { name: "Siap", entries },
-        { name: "Belum", entries: [{ cardNo: "BP01-001", count: 3 }] },
+        { name: "Belum", entries: [{ cardNo: "ZZ99-001", count: 3 }] },
       ],
       site,
       cards,

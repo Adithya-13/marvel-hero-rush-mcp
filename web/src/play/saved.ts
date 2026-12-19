@@ -1,8 +1,9 @@
 import type { SavedGame } from "../../../src/game/schema.js";
 import type { Cards } from "../../../src/sim/model.js";
 import { replay, type GameRecord } from "../../../src/sim/session.js";
+import { levelOf, type Level } from "./levels.js";
 
-export type LocalGame = { id: string; myDeck: string; foeDeck: string; record: GameRecord };
+export type LocalGame = { id: string; myDeck: string; foeDeck: string; level: Level; record: GameRecord };
 
 const KEY = "mhr-game";
 export const ME = 0;
@@ -12,7 +13,7 @@ export const newId = (): string => crypto.randomUUID();
 export const readGame = (): LocalGame | null => {
   try {
     const found = JSON.parse(localStorage.getItem(KEY) ?? "null") as LocalGame | null;
-    return found && Array.isArray(found.record?.choices) ? found : null;
+    return found && Array.isArray(found.record?.choices) ? { ...found, level: levelOf(found.level) } : null;
   } catch {
     return null;
   }
@@ -35,14 +36,17 @@ export const isFinished = (game: LocalGame, cards: Cards): boolean => {
   }
 };
 
-export const finishedGame = (game: LocalGame, cards: Cards): SavedGame => {
-  const { winner, players, turn } = replay(game.record, cards).game.state;
+export const finishedGame = ({ id, myDeck, foeDeck, record }: Omit<LocalGame, "level">, cards: Cards): SavedGame => {
+  const { winner, players, turn } = replay(record, cards).game.state;
   return {
-    ...game,
+    id,
+    myDeck,
+    foeDeck,
+    record,
     outcome: winner === null ? "draw" : winner === ME ? "win" : "loss",
     myPoints: players[0].points,
     foePoints: players[1].points,
     turns: turn,
-    wentFirst: game.record.setup.first === ME,
+    wentFirst: record.setup.first === ME,
   };
 };

@@ -133,7 +133,13 @@ describe("mcp server", () => {
     await call("match_log", match);
     const listed = (await call("match_list")).body;
     expect(listed.matches[0]).toMatchObject(match);
-    expect(listed.summary).toEqual({ played: 1, wins: 0, mistakes: { stuck_hand: 1 }, stuckCards: { "TS01-008": 1 } });
+    expect(listed.summary).toEqual({ played: 1, wins: 0, draws: 0, mistakes: { stuck_hand: 1 }, stuckCards: { "TS01-008": 1 } });
+  });
+
+  it("reports a draw as a draw", async () => {
+    await call("match_log", { playedOn: "2026-12-07", deckName: "draft", opponentDeck: "Doom", wentFirst: false, result: "draw" });
+    const listed = (await call("match_list")).body;
+    expect([listed.matches[0].result, listed.summary.played, listed.summary.wins, listed.summary.draws]).toEqual(["draw", 2, 0, 1]);
   });
 
   it("deals a repeatable practice hand and mulligans chosen positions", async () => {
