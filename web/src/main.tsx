@@ -6,10 +6,12 @@ import { useLoaded, useRoute, type Loaded } from "./hooks.js";
 import { Account } from "./pages/Account.js";
 import { CardSheet } from "./pages/CardSheet.js";
 import { Cards } from "./pages/Cards.js";
+import { Collection } from "./pages/Collection.js";
 import { Rules } from "./pages/Rules.js";
 
 const pages = [
   { id: "kartu", label: "Kartu" },
+  { id: "koleksi", label: "Koleksi" },
   { id: "aturan", label: "Aturan" },
   { id: "akun", label: "Akun" },
 ] as const;
@@ -36,7 +38,7 @@ const App = () => {
   const [account, reloadAccount] = useLoaded(loadAccount);
   const [filter, setFilter] = useState<CardFilter>({});
   const page = pages.some(({ id }) => id === route.page) ? route.page : "kartu";
-  const opened = catalog.state === "ready" && page === "kartu" && route.id ? catalog.value.byNumber.get(route.id) : undefined;
+  const opened = catalog.state === "ready" && (page === "kartu" || page === "koleksi") && route.id ? catalog.value.byNumber.get(route.id) : undefined;
   return (
     <>
       <header>
@@ -55,6 +57,25 @@ const App = () => {
             {(value) => <Cards catalog={value} filter={filter} onFilter={setFilter} />}
           </Waiting>
         )}
+        {page === "koleksi" && (
+          <Waiting of={account} retry={reloadAccount}>
+            {(who) =>
+              who.user ? (
+                <Waiting of={catalog} retry={retryCatalog}>
+                  {(value) => <Collection catalog={value} />}
+                </Waiting>
+              ) : (
+                <div class="stack narrow">
+                  <h2>Koleksi</h2>
+                  <p class="soft">Catat kartu yang lu punya, biar pas bikin deck kelihatan mana yang kurang. Masuk dulu buat mulai.</p>
+                  <a class="btn main" href="#/akun">
+                    Masuk
+                  </a>
+                </div>
+              )
+            }
+          </Waiting>
+        )}
         {page === "aturan" && (
           <Waiting of={rules} retry={retryRules}>
             {(value) => <Rules rules={value} />}
@@ -66,7 +87,7 @@ const App = () => {
           </Waiting>
         )}
       </main>
-      {opened && <CardSheet key={opened.cardNo} card={opened} onClose={() => (location.hash = "#/kartu")} />}
+      {opened && <CardSheet key={opened.cardNo} card={opened} onClose={() => (location.hash = `#/${page}`)} />}
     </>
   );
 };

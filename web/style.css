@@ -46,6 +46,21 @@ select{width:auto;min-height:44px;margin-inline-start:auto}
 .rules{list-style:none;padding:0;display:grid;gap:8px}
 .rules li{padding:12px;border-radius:8px;background:var(--panel);max-width:75ch}
 mark{background:var(--yellow);color:#171717;border-radius:3px;padding:0 2px}
+.between{justify-content:space-between}
+.bad{color:var(--hot)}
+.pad{padding:20px}
+.sheet.small{width:min(560px,calc(100vw - 16px))}
+textarea{width:100%;min-height:150px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--table);color:var(--ink);font:16px/1.5 ui-monospace,Menlo,monospace;resize:vertical}
+.steps{margin:0;padding-inline-start:22px;display:grid;gap:6px}
+.prompt{margin:0;padding:12px;border-radius:8px;background:var(--table);font:14px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;max-height:180px;overflow:auto}
+.found{list-style:none;padding:0;display:grid;gap:4px;max-height:220px;overflow:auto}
+.own{display:grid;gap:4px}
+.own .tile{opacity:.45}
+.own.has .tile{opacity:1}
+.stepper{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center;font-weight:700;font-size:18px}
+.stepper button{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:22px;line-height:1}
+.stepper button:disabled{opacity:.35;cursor:default}
+.own.has output{color:var(--good)}
 @media(max-width:640px){
   body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
   header{justify-content:center}
@@ -55,6 +70,8 @@ mark{background:var(--yellow);color:#171717;border-radius:3px;padding:0 2px}
   .tabs [aria-current=page]{border-color:var(--hot)}
   .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
   .sheet article{grid-template-columns:minmax(0,1fr);padding:12px}
+  .pad{padding:14px}
+  .tabs a{padding:0 4px}
   .sheet .big{max-width:260px;justify-self:center}
   select{margin-inline-start:0}
 }
