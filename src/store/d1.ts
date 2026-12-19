@@ -1,5 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { CardList } from "../deck/schema.js";
+import type { GameSummary, SavedGame } from "../game/schema.js";
 import type { Match } from "../match/schema.js";
 
 export type CollectionChange = { cardNo: string; delta: number };
@@ -107,4 +108,44 @@ export const listMatches = async ({ db, userId }: Store): Promise<Match[]> => {
     wentFirst: row.wentFirst === 1,
     stuckCards: JSON.parse(row.stuckCards) as string[],
   }));
+};
+
+export const keptGames = 100;
+
+export const saveGame = async ({ db, userId }: Store, game: SavedGame): Promise<void> => {
+  await db.batch([
+    db
+      .prepare(
+        "INSERT INTO games (user_id, id, my_deck, foe_deck, outcome, my_points, foe_points, turns, went_first, record) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, id) DO UPDATE SET outcome = excluded.outcome, my_points = excluded.my_points, foe_points = excluded.foe_points, turns = excluded.turns, record = excluded.record",
+      )
+      .bind(userId, game.id, game.myDeck, game.foeDeck, game.outcome, game.myPoints, game.foePoints, game.turns, game.wentFirst ? 1 : 0, JSON.stringify(game.record)),
+    db
+      .prepare("DELETE FROM games WHERE user_id = ? AND id NOT IN (SELECT id FROM games WHERE user_id = ? ORDER BY played_at DESC, id LIMIT ?)")
+      .bind(userId, userId, keptGames),
+  ]);
+};
+
+const summaryColumns =
+  "id, played_at AS playedAt, my_deck AS myDeck, foe_deck AS foeDeck, outcome, my_points AS myPoints, foe_points AS foePoints, turns, went_first AS wentFirst";
+type SummaryRow = Omit<GameSummary, "wentFirst"> & { wentFirst: number };
+const toSummary = (row: SummaryRow): GameSummary => ({ ...row, wentFirst: row.wentFirst === 1 });
+
+export const listGames = async ({ db, userId }: Store): Promise<GameSummary[]> => {
+  const { results } = await db
+    .prepare(`SELECT ${summaryColumns} FROM games WHERE user_id = ? ORDER BY played_at DESC, id`)
+    .bind(userId)
+    .all<SummaryRow>();
+  return results.map(toSummary);
+};
+
+export const findGame = async ({ db, userId }: Store, id: string): Promise<(GameSummary & Pick<SavedGame, "record">) | null> => {
+  const row = await db
+    .prepare(`SELECT ${summaryColumns}, record FROM games WHERE user_id = ? AND id = ?`)
+    .bind(userId, id)
+    .first<SummaryRow & { record: string }>();
+  return row ? { ...toSummary(row), record: JSON.parse(row.record) as SavedGame["record"] } : null;
+};
+
+export const deleteGame = async ({ db, userId }: Store, id: string): Promise<void> => {
+  await db.prepare("DELETE FROM games WHERE user_id = ? AND id = ?").bind(userId, id).run();
 };

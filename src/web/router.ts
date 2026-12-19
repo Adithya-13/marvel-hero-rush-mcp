@@ -3,6 +3,7 @@ import { isWithinLimit, tooManyRequests } from "../limits.js";
 import { isAllowedLocalRequest } from "../mcp/access.js";
 import { handleCollection } from "./collection.js";
 import { handleDecks } from "./decks.js";
+import { handleGames } from "./games.js";
 import { isSameOrigin, json } from "./http.js";
 import { beginLogin, finishLogin, isPendingLogin, signedIn } from "./login.js";
 import { isProviderId, providerFor, providerIds } from "./providers.js";
@@ -39,6 +40,9 @@ export const handleWeb = async (request: Request, environment: Environment): Pro
   if (first === "api" && second === "collection" && !third) return handleCollection(request, environment);
   if (first === "api" && second === "decks" && rest.length === 0) {
     return handleDecks(request, environment, third ? decodeURIComponent(third) : null);
+  }
+  if (first === "api" && second === "games" && rest.length === 0) {
+    return handleGames(request, environment, third ? decodeURIComponent(third) : null);
   }
   if (first === "logout" && !second) {
     if (request.method !== "POST" || !isSameOrigin(request)) return json({ error: "Forbidden" }, 403);

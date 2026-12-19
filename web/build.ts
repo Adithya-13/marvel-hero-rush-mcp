@@ -24,7 +24,7 @@ const fonts = [
 ];
 await Promise.all(fonts.map((path) => copyFile(at(`node_modules/@fontsource/${path}`), at(`public/fonts/${path.split("/").at(-1)}`))));
 await Promise.all(
-  ["index.html", "privasi.html", "style.css", "_headers"].map((name) => copyFile(at(`web/${name}`), at(`public/${name}`))),
+  ["index.html", "privasi.html", "style.css", "play.css", "_headers"].map((name) => copyFile(at(`web/${name}`), at(`public/${name}`))),
 );
 const cards: unknown = JSON.parse(await readFile(at("data/cards.json"), "utf8"));
 await writeFile(at("public/data/cards.json"), JSON.stringify(cards));
