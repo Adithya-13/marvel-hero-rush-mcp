@@ -1,6 +1,6 @@
 import { def, player, short, stat } from "../../../src/sim/engine.js";
 import { SLOTS, other, placeLabel, type Card, type Cards, type Game, type LogEntry, type Side, type State, type Unit } from "../../../src/sim/model.js";
-import { SIMPLE } from "../../../src/cards/simple.js";
+import { simpleOf } from "../../../src/cards/explain.js";
 import { toCards } from "../../../src/sim/cards.js";
 import type { Catalog } from "../data.js";
 import { pictureUrl } from "../text.js";
@@ -149,7 +149,7 @@ export const fitHands = (): void =>
 export const cardHtml = (no: string): string => {
   const card = cards.get(no);
   if (!card) return "";
-  const lines = (SIMPLE[no] ?? []).map((line) => `<p>${esc(line)}</p>`).join("");
+  const lines = simpleOf(no).map((line) => `<p>${esc(line)}</p>`).join("");
   const simple = lines ? `<div class="simple"><h3>Gampangnya</h3>${lines}</div>` : "";
   return `<h3>${esc(card.name)}</h3><p class="cap">${esc(`${card.no}. Lv${card.level}, Power ${card.power}, R${card.range}`)}</p>${simple}<b>Teks kartu</b><p>${esc(card.text || "Kartu ini nggak punya efek.")}</p>`;
 };
