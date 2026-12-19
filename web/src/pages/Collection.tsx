@@ -119,9 +119,10 @@ export const Collection = ({ catalog }: { catalog: Catalog }) => {
   };
   return (
     <section class="stack">
+      <h1 class="title">Koleksi lu</h1>
       <div class="row between">
         <p>
-          <strong>{owned.size}</strong> kartu beda, <strong>{copies}</strong> lembar
+          <b class="num">{owned.size}</b> kartu beda, <b class="num">{copies}</b> lembar
         </p>
         <p class={`soft ${saving === "failed" ? "bad" : ""}`} role="status">
           {savingLabel[saving]}
@@ -141,19 +142,25 @@ export const Collection = ({ catalog }: { catalog: Catalog }) => {
         </button>
       </div>
       <input type="search" class="search" placeholder="Cari nama atau nomor" aria-label="Cari di koleksi" value={query} onInput={(event) => view(() => setQuery(event.currentTarget.value))} />
-      <div class="chips">
-        <button class="chip" aria-pressed={!onlyOwned} onClick={() => view(() => setOnlyOwned(false))}>
+      <div class="filters">
+      <div class="opts">
+        <span class="lab">Tampil</span>
+        <button class="opt" aria-pressed={!onlyOwned} onClick={() => view(() => setOnlyOwned(false))}>
           Semua kartu
         </button>
-        <button class="chip" aria-pressed={onlyOwned} onClick={() => view(() => setOnlyOwned(true))}>
+        <button class="opt" aria-pressed={onlyOwned} onClick={() => view(() => setOnlyOwned(true))}>
           Yang gua punya
         </button>
+      </div>
+      <div class="opts">
+        <span class="lab">Set</span>
         <select aria-label="Set" value={series} onChange={(event) => view(() => setSeries(event.currentTarget.value))}>
           <option value="">Semua set</option>
           {catalog.series.map((name) => (
             <option value={name}>{name}</option>
           ))}
         </select>
+      </div>
       </div>
       {listed.length === 0 ? (
         <p class="empty">{onlyOwned && owned.size === 0 ? "Koleksi lu masih kosong. Pilih \"Semua kartu\" terus tap + di kartu yang lu punya." : "Nggak ada kartu yang cocok."}</p>

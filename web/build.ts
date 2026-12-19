@@ -15,6 +15,14 @@ await build({
   jsx: "automatic",
   jsxImportSource: "preact",
 });
+await mkdir(at("public/fonts/"), { recursive: true });
+const fonts = [
+  "barlow/files/barlow-latin-400-normal.woff2",
+  "barlow/files/barlow-latin-600-normal.woff2",
+  "barlow-condensed/files/barlow-condensed-latin-700-normal.woff2",
+  "barlow-condensed/files/barlow-condensed-latin-800-italic.woff2",
+];
+await Promise.all(fonts.map((path) => copyFile(at(`node_modules/@fontsource/${path}`), at(`public/fonts/${path.split("/").at(-1)}`))));
 await Promise.all(
   ["index.html", "privasi.html", "style.css", "_headers"].map((name) => copyFile(at(`web/${name}`), at(`public/${name}`))),
 );

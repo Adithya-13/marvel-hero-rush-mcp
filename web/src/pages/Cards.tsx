@@ -28,6 +28,7 @@ export const Cards = ({ catalog, filter, onFilter }: Props) => {
   const filtered = Boolean(filter.query || filter.color || filter.level || filter.series);
   return (
     <section class="stack">
+      <h1 class="title">Daftar kartu</h1>
       <input
         type="search"
         class="search"
@@ -36,19 +37,25 @@ export const Cards = ({ catalog, filter, onFilter }: Props) => {
         value={filter.query ?? ""}
         onInput={(event) => change({ query: event.currentTarget.value })}
       />
-      <div class="chips" role="group" aria-label="Warna">
+      <div class="filters">
+      <div class="opts" role="group" aria-label="Warna">
+        <span class="lab">Warna</span>
         {colors.map(({ id, label }) => (
-          <button class={`chip ${id}`} aria-pressed={filter.color === id} onClick={() => change({ color: filter.color === id ? undefined : id })}>
+          <button class={`opt ${id}`} aria-pressed={filter.color === id} onClick={() => change({ color: filter.color === id ? undefined : id })}>
             {label}
           </button>
         ))}
       </div>
-      <div class="chips" role="group" aria-label="Level">
+      <div class="opts" role="group" aria-label="Level">
+        <span class="lab">Level</span>
         {levels.map((level) => (
-          <button class="chip" aria-pressed={filter.level === level} onClick={() => change({ level: filter.level === level ? undefined : level })}>
-            Lv{level}
+          <button class="opt" aria-pressed={filter.level === level} onClick={() => change({ level: filter.level === level ? undefined : level })}>
+            {level}
           </button>
         ))}
+      </div>
+      <div class="opts">
+        <span class="lab">Set</span>
         <select aria-label="Set" value={filter.series ?? ""} onChange={(event) => change({ series: event.currentTarget.value || undefined })}>
           <option value="">Semua set</option>
           {catalog.series.map((series) => (
@@ -56,8 +63,9 @@ export const Cards = ({ catalog, filter, onFilter }: Props) => {
           ))}
         </select>
       </div>
+      </div>
       <p class="soft">
-        {found.length} kartu
+        <b class="num">{found.length}</b> kartu
         {filtered && (
           <button class="link" onClick={() => change({ query: undefined, color: undefined, level: undefined, series: undefined })}>
             Hapus filter

@@ -7,7 +7,7 @@ export const Account = ({ account, failed, onChange }: { account: AccountData; f
   if (account.user) {
     return (
       <section class="stack narrow">
-        <h2>Halo, {account.user.name}</h2>
+        <h1 class="title">Halo, {account.user.name}</h1>
         <p class="soft">Koleksi, deck, dan riwayat game lu kesimpan di akun ini.</p>
         <button class="btn" onClick={() => logout().then(onChange)}>
           Keluar
@@ -18,7 +18,7 @@ export const Account = ({ account, failed, onChange }: { account: AccountData; f
   }
   return (
     <section class="stack narrow">
-      <h2>Masuk</h2>
+      <h1 class="title">Masuk</h1>
       <p class="soft">Cari kartu dan aturan bisa tanpa masuk. Masuk dipakai buat nyimpen koleksi, deck, dan riwayat game lu.</p>
       {failed && <p class="alert">Masuknya gagal atau dibatalin. Coba lagi.</p>}
       {account.providers.length === 0 && <p class="alert">Belum ada cara masuk yang aktif.</p>}
