@@ -1,7 +1,7 @@
 import type { Environment } from "../environment.js";
 import { isWithinLimit, tooManyRequests } from "../limits.js";
 import { isAllowedLocalRequest } from "../mcp/access.js";
-import { beginLogin, finishLogin, signedIn } from "./login.js";
+import { beginLogin, finishLogin, isPendingLogin, signedIn } from "./login.js";
 import { isProviderId, providerFor, providerIds } from "./providers.js";
 import { endSession, readSession } from "./session.js";
 
@@ -51,6 +51,7 @@ export const handleWeb = async (request: Request, environment: Environment): Pro
   }
   if (request.method !== "GET") return first === "api" ? json({ error: "Not found" }, 404) : null;
   if (first === "login" && second && !third) return login(request, environment, "begin", second);
+  if (pathname === "/callback" && isPendingLogin(request)) return login(request, environment, "finish", "github");
   if (first === "callback" && second === "web" && third && rest.length === 0) return login(request, environment, "finish", third);
   return first === "api" ? json({ error: "Not found" }, 404) : null;
 };

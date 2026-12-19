@@ -81,6 +81,16 @@ describe("web routes", () => {
     expect(response?.headers.get("Set-Cookie")).toContain(`mhr_login=${target.searchParams.get("state")}`);
   });
 
+  it("finishes GitHub sign-in on the shared callback only for a state this browser started", async () => {
+    const env = environment({ PUBLIC_URL: "https://site.test", GITHUB_CLIENT_ID: "id", GITHUB_CLIENT_SECRET: "secret" });
+    const begun = await handleWeb(new Request("https://site.test/login/github"), env);
+    const target = new URL(begun?.headers.get("Location") ?? "");
+    expect(target.searchParams.get("redirect_uri")).toBe("https://site.test/callback");
+    const mine = await handleWeb(new Request("https://site.test/callback?state=abc&code=x", { headers: { cookie: "mhr_login=abc" } }), env);
+    const other = await handleWeb(new Request("https://site.test/callback?state=abc&code=x", { headers: { cookie: "mhr_login=zzz" } }), env);
+    expect([mine?.headers.get("Location"), other]).toEqual(["/#/akun?gagal=1", null]);
+  });
+
   it("rejects a callback whose state does not match the browser", async () => {
     const response = await handleWeb(
       new Request("https://site.test/callback/web/google?state=abc&code=xyz", { headers: { cookie: "mhr_login=other" } }),
