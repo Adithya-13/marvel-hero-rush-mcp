@@ -9,6 +9,8 @@ export const colors: readonly { id: Color; label: string }[] = [
   { id: "purple", label: "Ungu" },
 ];
 
+export const colorLabel = (id: string): string => colors.find((color) => color.id === id)?.label ?? "Tanpa warna";
+
 export const cardName = (card: Card): string => card.name.id ?? card.name.en ?? card.cardNo;
 
 export const pictureUrl = (card: Card, width: 320 | 640): string | null =>

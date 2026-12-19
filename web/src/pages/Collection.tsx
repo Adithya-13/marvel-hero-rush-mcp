@@ -1,37 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { Card } from "../../../src/cards/schema.js";
 import { matchesFilter } from "../../../src/catalog/search.js";
 import { loadCollection, saveQuantities, type Catalog, type Quantities } from "../data.js";
-import { cardName, pictureUrl } from "../text.js";
+import { CardCount } from "./CardCount.js";
 import { PasteList } from "./PasteList.js";
+import { SaveStatus, type Saving } from "./SaveStatus.js";
 
 const pageSize = 60;
 const saveDelay = 700;
-type Saving = "idle" | "saving" | "saved" | "failed";
 type Panel = "paste" | "photo" | null;
-
-const savingLabel: Record<Saving, string> = { idle: "", saving: "Menyimpan", saved: "Tersimpan", failed: "Gagal nyimpen" };
-
-const Owned = ({ card, quantity, onChange }: { card: Card; quantity: number; onChange: (quantity: number) => void }) => {
-  const picture = pictureUrl(card, 320);
-  const name = cardName(card);
-  return (
-    <div class={`own ${quantity > 0 ? "has" : ""}`}>
-      <a class="tile" href={`#/koleksi/${encodeURIComponent(card.cardNo)}`} aria-label={`Baca ${name}`}>
-        {picture ? <img src={picture} alt="" loading="lazy" decoding="async" width="320" height="447" /> : <span>{name}</span>}
-      </a>
-      <div class="stepper">
-        <button aria-label={`Kurangi ${name}`} disabled={quantity === 0} onClick={() => onChange(quantity - 1)}>
-          {"\u2212"}
-        </button>
-        <output aria-label={`${name}: ${quantity} lembar`}>{quantity}</output>
-        <button aria-label={`Tambah ${name}`} disabled={quantity >= 99} onClick={() => onChange(quantity + 1)}>
-          +
-        </button>
-      </div>
-    </div>
-  );
-};
 
 export const Collection = ({ catalog }: { catalog: Catalog }) => {
   const [owned, setOwned] = useState<Quantities | null>(null);
@@ -124,14 +100,7 @@ export const Collection = ({ catalog }: { catalog: Catalog }) => {
         <p>
           <b class="num">{owned.size}</b> kartu beda, <b class="num">{copies}</b> lembar
         </p>
-        <p class={`soft ${saving === "failed" ? "bad" : ""}`} role="status">
-          {savingLabel[saving]}
-          {saving === "failed" && (
-            <button class="link" onClick={flush}>
-              Coba lagi
-            </button>
-          )}
-        </p>
+        <SaveStatus saving={saving} onRetry={flush} />
       </div>
       <div class="row">
         <button class="btn" onClick={() => setPanel("paste")}>
@@ -167,7 +136,7 @@ export const Collection = ({ catalog }: { catalog: Catalog }) => {
       ) : (
         <div class="grid">
           {listed.slice(0, shown).map((card) => (
-            <Owned key={card.cardNo} card={card} quantity={owned.get(card.cardNo) ?? 0} onChange={(quantity) => change([{ cardNo: card.cardNo, quantity }], false)} />
+            <CardCount key={card.cardNo} card={card} quantity={owned.get(card.cardNo) ?? 0} max={99} dim open={`#/koleksi/${encodeURIComponent(card.cardNo)}`} onChange={(quantity) => change([{ cardNo: card.cardNo, quantity }], false)} />
           ))}
         </div>
       )}
