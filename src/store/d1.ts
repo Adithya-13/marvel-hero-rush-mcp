@@ -16,6 +16,9 @@ export const rememberUser = async (db: D1Database, userId: string, displayName: 
     .run();
 };
 
+export const accountOf = async (db: D1Database, loginId: string): Promise<string> =>
+  (await db.prepare("SELECT user_id FROM account_links WHERE login_id = ?").bind(loginId).first<string>("user_id")) ?? loginId;
+
 export const listCollection = async ({ db, userId }: Store): Promise<Owned[]> => {
   const { results } = await db
     .prepare("SELECT card_no AS cardNo, quantity FROM collection WHERE user_id = ? ORDER BY card_no")

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { challengeFor } from "../auth/github.js";
 import type { Environment } from "../environment.js";
-import { rememberUser } from "../store/d1.js";
+import { accountOf, rememberUser } from "../store/d1.js";
 import { readCookie, setCookie } from "./cookies.js";
 import type { Provider, ProviderId } from "./providers.js";
 import { randomToken, startSession, type Session } from "./session.js";
@@ -24,7 +24,7 @@ export const isPendingLogin = (request: Request): boolean => {
 
 export const signedIn = async (environment: Environment, session: Session): Promise<Response> => {
   await rememberUser(environment.DB, session.userId, session.name);
-  return redirect("/", [await startSession(environment.OAUTH_KV, session), setCookie(pendingCookie, "", 0)]);
+  return redirect("/", [await startSession(environment.OAUTH_KV, { ...session, userId: await accountOf(environment.DB, session.userId) }), setCookie(pendingCookie, "", 0)]);
 };
 
 export const beginLogin = async (environment: Environment, providerId: ProviderId, provider: Provider): Promise<Response> => {
