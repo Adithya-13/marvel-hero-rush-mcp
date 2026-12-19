@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Card, Language } from "../../../src/cards/schema.js";
-import { SIMPLE } from "../../../src/cards/simple.js";
+import { simpleOf } from "../../../src/cards/explain.js";
 import { cardName, effectIn, languagesOf, pictureUrl, splitAbilities } from "../text.js";
 
 const languageLabel: Record<Language, string> = { id: "Indonesia", en: "English" };
@@ -15,7 +15,7 @@ export const CardSheet = ({ card, onClose, browse }: Props) => {
     dialog.current?.showModal();
   }, []);
   const picture = pictureUrl(card, 640);
-  const simple = SIMPLE[card.cardNo];
+  const simple = simpleOf(card.cardNo);
   const abilities = splitAbilities(effectIn(card, language));
   const onKey = (event: KeyboardEvent): void => {
     const next = event.key === "ArrowLeft" ? browse?.before : event.key === "ArrowRight" ? browse?.after : undefined;
@@ -52,7 +52,7 @@ export const CardSheet = ({ card, onClose, browse }: Props) => {
             <span>{card.cardNo}</span>
             {card.traits.length > 0 && <span>{card.traits.join(" / ")}</span>}
           </p>
-          {simple && (
+          {simple.length > 0 && (
             <div class="simple">
               <h3>Gampangnya</h3>
               {simple.map((line) => (
