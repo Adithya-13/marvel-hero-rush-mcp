@@ -6,6 +6,8 @@ import { isAllowedLocalRequest } from "./mcp/access.js";
 import { handleMcp } from "./mcp/handle.js";
 import { handleWeb } from "./web/router.js";
 
+export { GameRoom } from "./room/object.js";
+
 export default {
   async fetch(request: Request, environment: Environment, context: ExecutionContext): Promise<Response> {
     if (new URL(request.url).pathname === "/oauth/register") {

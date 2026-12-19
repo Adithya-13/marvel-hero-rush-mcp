@@ -68,13 +68,14 @@ const callPlaces = (g: Game, me: Side, card: Card): Place[] => {
   const baseOpens = base(g, me).length < BASE_LIMIT || base(g, me).some((u) => payable.has(u));
   return [...new Set<Place>([...free, ...opened, ...(baseOpens ? (["BASE"] as const) : [])])];
 };
+const isAir = (o: Option): boolean => o.id.endsWith(":air");
 const goalsOf = (g: Game, me: Side, option: Option): Goal[] => {
   const verb = verbOf(option);
   const card = cardOf(g.state, option.uids?.[0] ?? -1);
   if (verb === "tutup") return [{ mine: true, place: "BASE" }];
   if ((verb === "panggil" || verb === "counter") && card) return callPlaces(g, me, card).map((place) => ({ mine: true, place }));
   if (verb === "pindah" && option.slot) return [{ mine: true, place: option.slot }];
-  if ((verb === "serang" || verb === "target") && option.slot) return [{ mine: false, place: option.slot }];
+  if ((verb === "serang" || verb === "target") && option.slot && !isAir(option)) return [{ mine: false, place: option.slot }];
   return [];
 };
 const sameGoal = (a: Goal, b: Goal): boolean => a.mine === b.mine && a.place === b.place;
@@ -159,7 +160,7 @@ export const tableOf = (g: Game, decision: Decision, draft: Draft, me: Side): Ta
   }
   if (mode === "place") return { ...blank, goals: decision.options.flatMap((o): Goal[] => (o.slot ? [{ mine: true, place: o.slot }] : [])), hint: "Klik tempat yang nyala." };
   if (mode === "optional") return { ...blank, buttons: decision.options.map((o) => button(`choose:${o.id}`, o.label, o.id === "pakai")) };
-  if (mode === "aim") return { ...blank, goals: decision.options.flatMap((o) => goalsOf(g, me, o)), hint: "Klik target yang nyala." };
+  if (mode === "aim") return { ...blank, goals: decision.options.flatMap((o) => goalsOf(g, me, o)), hint: "Klik target yang nyala.", buttons: decision.options.filter(isAir).map((o) => button(`choose:${o.id}`, o.label)) };
   if (mode === "direct") return { ...blank, strong: lit, hint: "Klik kartunya.", buttons: plainButtons(decision) };
   if (mode === "tray") {
     const tray = draft.trayShut ? null : { title: decision.prompt, options: decision.options };
@@ -172,7 +173,7 @@ export const tableOf = (g: Game, decision: Decision, draft: Draft, me: Side): Ta
   const goals = distinctGoals(chosen.flatMap((o) => goalsOf(g, me, o))).map((goal) => (goal.mine ? goal : { ...goal, badge: fightBadge(g, attacker, me, goal.place) }));
   const bubble = draft.baseMenu
     ? chosen.filter((o) => goalsOf(g, me, o).some((x) => x.place === "BASE")).map((o) => (verbOf(o) === "tutup" ? button(`choose:${o.id}`, "Tutup, ambil 1 kartu", true) : button(`base:${o.id}`, "Panggil terbuka")))
-    : chosen.filter((o) => !SPATIAL.has(verbOf(o))).map((o) => (verbOf(o) === "tutup" ? button(`choose:${o.id}`, "Tutup di BASE, ambil 1 kartu") : button(`choose:${o.id}`, o.label.replace(/^Efek .+?\): /, "Efek: "), true)));
+    : chosen.filter((o) => !SPATIAL.has(verbOf(o)) || isAir(o)).map((o) => (verbOf(o) === "tutup" ? button(`choose:${o.id}`, "Tutup di BASE, ambil 1 kartu") : button(`choose:${o.id}`, o.label.replace(/^Efek .+?\): /, "Efek: "), true)));
   const pile = draft.pile === null ? null : { title: "Pilih kartunya", options: optionsAt(g, decision, me, draft.pile) };
   const limit = state.turn === 1 ? 1 : 3;
   const name = draft.picked === null ? "" : short(g, cardOf(state, spotUid(draft.picked)) ?? { uid: 0, no: "", owner: me });
@@ -197,7 +198,7 @@ export const tapGoal = (g: Game, decision: Decision, draft: Draft, me: Side, goa
   const mode = modeOf(g, decision);
   if (!tableOf(g, decision, draft, me).goals.some((x) => sameGoal(x, goal))) return null;
   if (mode === "place" || mode === "aim") {
-    const option = decision.options.find((o) => o.slot === goal.place);
+    const option = decision.options.find((o) => o.slot === goal.place && !isAir(o));
     return option ? move([option.id]) : null;
   }
   if (draft.picked === null) return null;
@@ -222,7 +223,7 @@ export const tapSpot = (g: Game, decision: Decision, draft: Draft, me: Side, spo
 };
 export const press = (g: Game, decision: Decision, draft: Draft, plan: Plan, me: Side, act: string): Outcome | null => {
   const id = act.slice(act.indexOf(":") + 1);
-  if (act === "mulligan") return move([...draft.marked.map((uid) => `balik:${uid}`), "cukup"]);
+  if (act === "mulligan") return move([...draft.marked.map((uid) => `balik:${uid}`), ...(draft.marked.length < player(g, me).hand.length ? ["cukup"] : [])]);
   if (act === "arrange") return move([layoutChoice(g.state, me, draft.layout ?? layoutOf(g.state, me))]);
   if (act === "tray") return { draft: { ...draft, trayShut: !draft.trayShut } };
   if (act === "pay") {

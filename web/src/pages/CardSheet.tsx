@@ -5,7 +5,9 @@ import { cardName, effectIn, languagesOf, pictureUrl, splitAbilities } from "../
 
 const languageLabel: Record<Language, string> = { id: "Indonesia", en: "English" };
 
-export const CardSheet = ({ card, onClose }: { card: Card; onClose: () => void }) => {
+type Props = { card: Card; onClose: () => void; browse?: { before: Card | undefined; after: Card | undefined; versions: Card[]; open: (card: Card) => void } };
+
+export const CardSheet = ({ card, onClose, browse }: Props) => {
   const dialog = useRef<HTMLDialogElement>(null);
   const available = languagesOf(card);
   const [language, setLanguage] = useState<Language>(available[0] ?? "id");
@@ -15,12 +17,26 @@ export const CardSheet = ({ card, onClose }: { card: Card; onClose: () => void }
   const picture = pictureUrl(card, 640);
   const simple = SIMPLE[card.cardNo];
   const abilities = splitAbilities(effectIn(card, language));
+  const onKey = (event: KeyboardEvent): void => {
+    const next = event.key === "ArrowLeft" ? browse?.before : event.key === "ArrowRight" ? browse?.after : undefined;
+    if (next) browse?.open(next);
+  };
   return (
-    <dialog ref={dialog} class="sheet" onClose={onClose} onClick={(event) => event.target === dialog.current && dialog.current?.close()}>
+    <dialog ref={dialog} class="sheet" onClose={onClose} onKeyDown={onKey} onClick={(event) => event.target === dialog.current && dialog.current?.close()}>
       <article>
-        <button class="close" aria-label="Tutup" onClick={() => dialog.current?.close()}>
-          Tutup
-        </button>
+        <div class="sheetbar">
+          {browse && (
+            <>
+              <button disabled={!browse.before} onClick={() => browse.before && browse.open(browse.before)}>
+                Sebelumnya
+              </button>
+              <button disabled={!browse.after} onClick={() => browse.after && browse.open(browse.after)}>
+                Berikutnya
+              </button>
+            </>
+          )}
+          <button onClick={() => dialog.current?.close()}>Tutup</button>
+        </div>
         {picture && <img class="big" src={picture} alt="" width="640" height="895" />}
         <div class="stack">
           <h2>{cardName(card)}</h2>
@@ -54,6 +70,21 @@ export const CardSheet = ({ card, onClose }: { card: Card; onClose: () => void }
               ))}
           </div>
           {abilities.length === 0 ? <p class="soft">Kartu ini nggak punya efek.</p> : abilities.map((ability) => <p class="ability">{ability}</p>)}
+          {browse && browse.versions.length > 0 && (
+            <details>
+              <summary>Versi lain karakter ini ({browse.versions.length})</summary>
+              <div class="grid versions">
+                {browse.versions.map((other) => {
+                  const face = pictureUrl(other, 320);
+                  return (
+                    <button class="tile" aria-label={`${cardName(other)}, ${other.cardNo}`} onClick={() => browse.open(other)}>
+                      {face ? <img src={face} alt="" loading="lazy" /> : <span>{cardName(other)}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </details>
+          )}
         </div>
       </article>
     </dialog>

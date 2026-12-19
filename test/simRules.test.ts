@@ -32,6 +32,8 @@ const buildPlayer = (spec: SideSpec, side: Side, turn: number): Player => {
     extraAttacks: 0,
     mods: [],
     autos: [],
+    flags: [],
+    autoFlags: [],
   });
   return {
     name: `P${side}`,

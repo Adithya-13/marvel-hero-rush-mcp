@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { deckStats, resolveDeck, validateDeck } from "../src/deck/analyze.js";
 import { chanceOfAtLeastOne, chanceWithFullMulligan, simulateChance } from "../src/deck/probability.js";
+import { missingAsText, missingOf } from "../web/src/deck.js";
 import { catalog, legalDeck } from "./fixtures.js";
 
 const cards = resolveDeck(legalDeck, catalog);
@@ -19,6 +20,33 @@ describe("deck analysis", () => {
 
   it("flags illegal decks", () => {
     expect(validateDeck(cards.map((card) => ({ ...card, count: 4 }))).length).toBeGreaterThan(0);
+  });
+});
+
+describe("cards missing from the collection", () => {
+  const [first, second, third] = cards;
+  if (!first || !second || !third) throw new Error("fixture deck too small");
+  const deck = [
+    { ...first, count: 3 },
+    { ...second, count: 2 },
+    { ...third, count: 1 },
+  ];
+  const owned = new Map([
+    [first.cardNo, 1],
+    [second.cardNo, 5],
+  ]);
+
+  it("lists only what is short and by how many", () => {
+    expect(missingOf(deck, owned).map(({ cardNo, count }) => [cardNo, count])).toEqual([
+      [first.cardNo, 2],
+      [third.cardNo, 1],
+    ]);
+  });
+
+  it("writes one line per missing card", () => {
+    const lines = missingAsText(missingOf(deck, owned)).split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(new RegExp(`^2x .+ \\(${first.cardNo}\\)$`));
   });
 });
 

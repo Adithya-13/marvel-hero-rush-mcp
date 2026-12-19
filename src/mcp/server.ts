@@ -6,7 +6,7 @@ import { deckRules, deckStats, displayName, resolveDeck, totalCount, validateDec
 import { chanceOfAtLeastOne, chanceWithFullMulligan } from "../deck/probability.js";
 import { practiceHand } from "../deck/hand.js";
 import { cardListSchema, type CardList } from "../deck/schema.js";
-import { keyMistakes } from "../match/schema.js";
+import { keyMistakes, results } from "../match/schema.js";
 import { summarizeMatches } from "../match/summary.js";
 import { searchRules } from "../rules/search.js";
 import { addMatch, changeCollection, listCollection, listDecks, listMatches, saveDeck, type Store } from "../store/d1.js";
@@ -260,7 +260,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
         deckName: z.string().max(100),
         opponentDeck: z.string().max(100),
         wentFirst: z.boolean(),
-        result: z.enum(["win", "loss"]),
+        result: z.enum(results),
         keyMistake: z.enum(keyMistakes).default("none"),
         stuckCards: z.array(z.string()).max(60).default([]),
         notes: z.string().max(4000).default(""),
@@ -276,7 +276,7 @@ export const createServer = ({ store, catalog, rules }: Dependencies): McpServer
 
   server.registerTool(
     "match_list",
-    { annotations: readOnly, description: "All recorded games, newest first, with win count, recurring mistakes and cards often stuck in hand." },
+    { annotations: readOnly, description: "All recorded games, newest first, with win and draw counts, recurring mistakes and cards often stuck in hand." },
     async () => {
       const matches = await listMatches(store);
       return reply({ summary: summarizeMatches(matches), matches });

@@ -3,9 +3,11 @@ import type { CardList } from "../../../src/deck/schema.js";
 import type { GameSummary } from "../../../src/game/schema.js";
 import type { Side } from "../../../src/sim/model.js";
 import { loadDecks, loadGames, type Catalog } from "../data.js";
+import { levels, type Level } from "../play/levels.js";
 import { sampleDecks, sortDecks, type ReadyDeck } from "../play/decks.js";
 import { ME, isFinished, newId, readGame, storeGame, type LocalGame } from "../play/saved.js";
 import { adoptCatalog } from "../play/view.js";
+import { PlayTabs } from "./PlayTabs.js";
 
 type First = "lu" | "bot" | "acak";
 const firstChoices: readonly { id: First; label: string }[] = [
@@ -18,7 +20,7 @@ const outcomeLabel: Record<GameSummary["outcome"], string> = { win: "Menang", lo
 const dayOf = (playedAt: string): string =>
   new Date(`${playedAt.replace(" ", "T")}Z`).toLocaleDateString("id-ID", { day: "numeric", month: "short" });
 
-const DeckSelect = ({ label, value, own, samples, onChange }: { label: string; value: string; own: ReadyDeck[]; samples: ReadyDeck[]; onChange: (key: string) => void }) => (
+export const DeckSelect = ({ label, value, own, samples, onChange }: { label: string; value: string; own: ReadyDeck[]; samples: ReadyDeck[]; onChange: (key: string) => void }) => (
   <label class="stack tight">
     <span class="lab">{label}</span>
     <select value={value} onChange={(event) => onChange((event.target as HTMLSelectElement).value)}>
@@ -60,7 +62,7 @@ const History = ({ games }: { games: GameSummary[] }) => {
                   {game.myDeck} lawan {game.foeDeck}
                 </span>
                 <span class="soft">
-                  {dayOf(game.playedAt)}, {game.turns} giliran, {game.wentFirst ? "lu duluan" : "bot duluan"}
+                  {dayOf(game.playedAt)}, {game.turns} giliran, {game.wentFirst ? "lu duluan" : "lawan duluan"}
                 </span>
               </a>
             ))}
@@ -79,6 +81,7 @@ export const Play = ({ catalog, signedIn }: { catalog: Catalog; signedIn: boolea
   const [mine, setMine] = useState("");
   const [foe, setFoe] = useState("contoh:doom");
   const [first, setFirst] = useState<First>("acak");
+  const [level, setLevel] = useState<Level>("normal");
   const [paused, setPaused] = useState<LocalGame | null>(() => {
     const found = readGame();
     return found && !isFinished(found, cards) ? found : null;
@@ -104,6 +107,7 @@ export const Play = ({ catalog, signedIn }: { catalog: Catalog; signedIn: boolea
       id: newId(),
       myDeck: myDeck.name,
       foeDeck: foeDeck.name,
+      level,
       record: { setup: { seed: Math.floor(Math.random() * 2 ** 31), decks: [myDeck.text, foeDeck.text], names: ["Lu", "Bot"], first: goesFirst, freeHand: ME }, choices: [] },
     });
     location.hash = "#/main/game";
@@ -123,6 +127,7 @@ export const Play = ({ catalog, signedIn }: { catalog: Catalog; signedIn: boolea
 
   return (
     <section class="stack">
+      <PlayTabs current="main" />
       <h1 class="title">Main lawan bot</h1>
       {paused && (
         <div class="alert stack tight">
@@ -156,6 +161,15 @@ export const Play = ({ catalog, signedIn }: { catalog: Catalog; signedIn: boolea
             </button>
           ))}
         </div>
+        <div class="opts" role="group" aria-label="Seberapa jago bot-nya">
+          <span class="lab">Bot</span>
+          {levels.map(({ id, label }) => (
+            <button class="opt" aria-pressed={level === id} onClick={() => setLevel(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <p class="soft">{levels.find(({ id }) => id === level)?.hint}</p>
       </div>
       <div class="row">
         <button class="btn main" onClick={start}>

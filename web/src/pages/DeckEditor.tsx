@@ -5,7 +5,7 @@ import { deckRules } from "../../../src/deck/analyze.js";
 import type { CardList } from "../../../src/deck/schema.js";
 import { deckAsText, encodeDeck } from "../../../src/deck/share.js";
 import { saveDeck, type Catalog, type Quantities } from "../data.js";
-import { cardsIn, countsOf, entriesOf, pileOf, type Counts } from "../deck.js";
+import { cardsIn, countsOf, entriesOf, missingOf, pileOf, sizeOf, type Counts } from "../deck.js";
 import { CardCount } from "./CardCount.js";
 import { CardFilters } from "./CardFilters.js";
 import { CardSheet } from "./CardSheet.js";
@@ -88,6 +88,7 @@ export const DeckEditor = ({ catalog, deck, owned, onSaved, onDelete }: Props) =
 
   const cards = useMemo(() => cardsIn(counts, catalog), [counts, catalog]);
   const pile = useMemo(() => pileOf(cards), [cards]);
+  const short = owned === null ? 0 : sizeOf(missingOf(cards, owned));
   const found = useMemo(
     () => (view === "add" ? catalog.cards.filter((card) => matchesFilter(card, filter) && (!onlyOwned || (owned?.get(card.cardNo) ?? 0) > 0)) : []),
     [catalog, view, filter, onlyOwned, owned],
@@ -152,7 +153,17 @@ export const DeckEditor = ({ catalog, deck, owned, onSaved, onDelete }: Props) =
             </button>
           </div>
         ) : (
-          <div class="grid">{cards.map(tile)}</div>
+          <>
+            {short > 0 && (
+              <p class="soft">
+                Kurang {short} lembar dari koleksi lu.
+                <button class="link" onClick={() => setView("stats")}>
+                  Lihat daftarnya
+                </button>
+              </p>
+            )}
+            <div class="grid">{cards.map(tile)}</div>
+          </>
         ))}
       {view === "add" && (
         <>

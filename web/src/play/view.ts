@@ -120,7 +120,7 @@ export const momentHtml = (m: Moment, seer: Side | null): string =>
     ? `<li class="turn s${m.side}">${esc(m.parts[0].text)}</li>`
     : `<li class="moment s${m.side}">${acts(m.parts, seer).map((a, i) => actHtml(a, i === 0)).join("")}</li>`;
 export const logHtml = (logs: LogEntry[], seer: Side | null): string => `<ul class="feed">${moments(logs).map((m) => momentHtml(m, seer)).join("")}</ul>`;
-export const recentHtml = (logs: LogEntry[], seer: Side): string => {
+export const recentHtml = (logs: LogEntry[], seer: Side | null): string => {
   const all = moments(logs);
   const turns = [...new Set(all.map((m) => m.turn))].slice(-2).reverse();
   return `<ul class="feed">${turns

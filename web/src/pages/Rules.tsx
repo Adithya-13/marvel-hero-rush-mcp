@@ -1,4 +1,6 @@
 import { useMemo, useState } from "preact/hooks";
+import { FAQ } from "../../../src/rules/faq.js";
+import { RULINGS } from "../../../src/rules/rulings.js";
 import { searchRules } from "../../../src/rules/search.js";
 
 const examples = ["BASE", "retreat", "counter", "unique", "block", "deck"];
@@ -21,7 +23,7 @@ export const Rules = ({ rules }: { rules: string }) => {
   const found = useMemo(() => searchRules(rules, query, limit + 1), [rules, query]);
   return (
     <section class="stack">
-      <h1 class="title">Buku aturan</h1>
+      <h1 class="title">Aturan main</h1>
       <input
         type="search"
         class="search"
@@ -32,7 +34,24 @@ export const Rules = ({ rules }: { rules: string }) => {
       />
       {terms.length === 0 ? (
         <div class="stack">
-          <p class="soft">Isinya buku aturan resmi versi 1.03. Ketik kata kunci, atau coba salah satu ini:</p>
+          <h2>Yang paling sering ditanya</h2>
+          <div class="faq">
+            {FAQ.map(({ ask, answer }) => (
+              <details>
+                <summary>{ask}</summary>
+                <p>{answer}</p>
+              </details>
+            ))}
+            <details>
+              <summary>Aturan abu-abu yang dipakai simulasi</summary>
+              <ul>
+                {RULINGS.map((line) => (
+                  <li>{line}</li>
+                ))}
+              </ul>
+            </details>
+          </div>
+          <p class="soft">Butuh kalimat resminya? Cari di buku aturan versi 1.03, ketik kata kunci, atau coba salah satu ini:</p>
           <div class="opts">
             {examples.map((example) => (
               <button class="opt" onClick={() => setQuery(example)}>

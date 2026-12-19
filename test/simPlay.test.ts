@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decide } from "../src/sim/bot.js";
+import { decide, quick } from "../src/sim/bot.js";
 import catalog from "../data/cards.json" with { type: "json" };
 import type { Card as CatalogCard } from "../src/cards/schema.js";
 import { toCards } from "../src/sim/cards.js";
@@ -8,6 +8,7 @@ import { SLOTS, type Side } from "../src/sim/model.js";
 import { begin, choose, newState, type Session } from "../src/sim/session.js";
 import { NO_PLAN, autoAnswer, modeOf, openingDraft, optionsAt, press, tableOf, tapGoal, tapSpot, type Draft, type Outcome, type Plan } from "../web/src/play/play.js";
 import { spotsOf } from "../web/src/play/spots.js";
+import { randomDeck } from "./randomDeck.js";
 
 const cards = toCards(catalog as CatalogCard[]);
 const BU = deckById("biru-ungu").cards;
@@ -41,6 +42,47 @@ const unreachable = (s: Session): string[] => {
   if (["place", "aim"].includes(modeOf(game, decision))) decision.options.filter((o) => table.goals.some((x) => x.place === o.slot)).forEach((o) => pressed.add(o.id));
   return decision.options.map((o) => o.id).filter((id) => !pressed.has(id));
 };
+
+const reachedByTaps = (s: Session): Set<string> => {
+  const { game, decision } = s;
+  const reached = new Set<string>();
+  if (!decision) return reached;
+  const seen = new Set<string>();
+  const queue = [openingDraft(game, decision, NO_PLAN, ME)];
+  for (let draft = queue.shift(); draft; draft = queue.shift()) {
+    const key = JSON.stringify(draft);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const gesture of gestures(s, draft, NO_PLAN)) {
+      const outcome = gesture();
+      if (outcome && "move" in outcome) outcome.move.ids.forEach((id) => reached.add(id));
+      else if (outcome) queue.push(outcome.draft);
+    }
+  }
+  return reached;
+};
+const sameMeaning = (s: Session, id: string): string => {
+  const option = s.decision?.options.find((o) => o.id === id);
+  return option ? `${option.label}|${option.slot ?? ""}` : id;
+};
+
+describe("deck acak dari semua kartu", () => {
+  it.each(Array.from({ length: Number(process.env["TAP_GAMES"] ?? 12) }, (_, i) => i + 1))("game %i: semua pilihan bisa dicapai lewat papan", { timeout: 120000 }, (seed) => {
+    const s = begin(newState({ seed, decks: [randomDeck(seed * 2), randomDeck(seed * 2 + 1)], names: ["Lu", "Bot"], first: (seed % 2) as Side, freeHand: ME }), cards);
+    const roll = dice(seed * 977);
+    const missed: string[] = [];
+    for (let guard = 0; s.decision && guard < 4000; guard++) {
+      const { decision } = s;
+      if (decision.side === ME && !["mulligan", "sacrifice", "arrange"].includes(decision.kind)) {
+        const reached = new Set([...reachedByTaps(s)].map((id) => sameMeaning(s, id)));
+        missed.push(...decision.options.filter((o) => !reached.has(sameMeaning(s, o.id))).map((o) => `${decision.kind}: ${decision.prompt} -> ${o.id} ${o.label}`));
+      }
+      const picked = roll() < 0.7 ? quick(s, guard) : decision.options[Math.floor(roll() * decision.options.length)]?.id;
+      choose(s, picked ?? quick(s, guard));
+    }
+    expect([...new Set(missed)].slice(0, 8)).toEqual([]);
+  });
+});
 
 describe("main langsung lewat kartu", () => {
   it.each(Array.from({ length: 24 }, (_, i) => i + 1))("game %i tamat cuma dengan klik kartu, slot dan tombol", { timeout: 60000 }, (seed) => {

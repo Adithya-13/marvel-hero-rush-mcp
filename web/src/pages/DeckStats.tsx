@@ -1,6 +1,8 @@
 import { deckStats, type DeckCard } from "../../../src/deck/analyze.js";
 import type { Quantities } from "../data.js";
-import { cardName, colorLabel } from "../text.js";
+import { missingOf } from "../deck.js";
+import { colorLabel } from "../text.js";
+import { MissingCards } from "./MissingCards.js";
 
 const Bars = ({ title, rows }: { title: string; rows: [string, number][] }) => {
   const most = Math.max(1, ...rows.map(([, count]) => count));
@@ -26,7 +28,6 @@ export const DeckStats = ({ cards, owned }: { cards: DeckCard[]; owned: Quantiti
   if (cards.length === 0) return <p class="empty">Deck masih kosong, belum ada yang bisa dihitung.</p>;
   const stats = deckStats(cards);
   const sorted = (record: Record<string, number>): [string, number][] => Object.entries(record).sort(([left], [right]) => left.localeCompare(right));
-  const missing = owned === null ? [] : cards.filter((card) => card.count > (owned.get(card.cardNo) ?? 0));
   return (
     <div class="stack">
       <div class="panels">
@@ -40,22 +41,7 @@ export const DeckStats = ({ cards, owned }: { cards: DeckCard[]; owned: Quantiti
       <p>
         <b class="num">{stats.strongLowLevel}</b> kartu Lv3 ke bawah dengan Power 3000 ke atas
       </p>
-      {owned !== null && (
-        <div class="stack tight">
-          <h3>Kartu yang belum lu punya</h3>
-          {missing.length === 0 ? (
-            <p class="ok">Semua kartu deck ini ada di koleksi lu.</p>
-          ) : (
-            <ul class="found">
-              {missing.map((card) => (
-                <li>
-                  <b>{card.count - (owned.get(card.cardNo) ?? 0)}x</b> {cardName(card)} <span class="soft">{card.cardNo}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      {owned !== null && <MissingCards missing={missingOf(cards, owned)} />}
     </div>
   );
 };

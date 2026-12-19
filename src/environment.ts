@@ -1,9 +1,10 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
-import type { D1Database, KVNamespace, RateLimit } from "@cloudflare/workers-types";
+import type { D1Database, DurableObjectNamespace, KVNamespace, RateLimit } from "@cloudflare/workers-types";
 
 export type Environment = {
   DB: D1Database;
   OAUTH_KV: KVNamespace;
+  ROOMS: DurableObjectNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   PUBLIC_URL?: string;
   USER_LIMITER: RateLimit;

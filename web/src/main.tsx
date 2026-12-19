@@ -1,16 +1,21 @@
 import { render } from "preact";
 import { useState } from "preact/hooks";
-import type { CardFilter } from "../../src/catalog/search.js";
+import { otherVersions, searchCards, type CardFilter } from "../../src/catalog/search.js";
 import { loadAccount, loadCatalog, loadRules } from "./data.js";
 import { useLoaded, useRoute, type Loaded } from "./hooks.js";
+import { resumeInvite } from "./play/invites.js";
 import { Account } from "./pages/Account.js";
 import { CardSheet } from "./pages/CardSheet.js";
 import { Cards } from "./pages/Cards.js";
 import { Collection } from "./pages/Collection.js";
 import { Decks } from "./pages/Decks.js";
 import { GameReplay } from "./pages/GameReplay.js";
+import { Invite } from "./pages/Invite.js";
+import { Matches } from "./pages/Matches.js";
 import { Play } from "./pages/Play.js";
 import { PlayTable } from "./pages/PlayTable.js";
+import { PlayTabs } from "./pages/PlayTabs.js";
+import { Room } from "./pages/Room.js";
 import { SharedDeck } from "./pages/SharedDeck.js";
 import { Rules } from "./pages/Rules.js";
 
@@ -22,6 +27,7 @@ const pages = [
   { id: "aturan", label: "Aturan" },
   { id: "akun", label: "Akun" },
 ] as const;
+const nested: Record<string, string> = { "deck-bagi": "deck", catatan: "main", temen: "main", ruang: "main" };
 
 const Waiting = <T,>({ of, retry, children }: { of: Loaded<T>; retry: () => void; children: (value: T) => preact.ComponentChildren }) => {
   if (of.state === "loading") return <p class="empty">Bentar, lagi dimuat.</p>;
@@ -44,9 +50,13 @@ const App = () => {
   const [rules, retryRules] = useLoaded(loadRules);
   const [account, reloadAccount] = useLoaded(loadAccount);
   const [filter, setFilter] = useState<CardFilter>({});
-  const page = route.page === "deck-bagi" || pages.some(({ id }) => id === route.page) ? route.page : "kartu";
+  const page = Object.hasOwn(nested, route.page) || pages.some(({ id }) => id === route.page) ? route.page : "kartu";
   const opened = catalog.state === "ready" && (page === "kartu" || page === "koleksi") && route.id ? catalog.value.byNumber.get(route.id) : undefined;
-  const atTable = page === "main" && route.id !== null;
+  const [inRoom, setInRoom] = useState(false);
+  const atTable = (page === "main" && route.id !== null) || (page === "ruang" && inRoom);
+  const list = opened && catalog.state === "ready" ? (page === "kartu" ? searchCards(catalog.value.cards, filter) : catalog.value.cards) : [];
+  const spot = opened ? list.indexOf(opened) : -1;
+  const openCard = (cardNo: string): void => location.replace(`#/${page}/${encodeURIComponent(cardNo)}`);
   return (
     <>
       <header class={atTable ? "slim" : undefined}>
@@ -55,7 +65,7 @@ const App = () => {
         </a>
         <nav class="tabs" aria-label="Halaman">
           {pages.map(({ id, label }) => (
-            <a href={`#/${id}`} aria-current={page === id || (id === "deck" && page === "deck-bagi") ? "page" : undefined}>
+            <a href={`#/${id}`} aria-current={id === (nested[page] ?? page) ? "page" : undefined}>
               {id === "akun" && account.state === "ready" && account.value.user ? account.value.user.name.split(" ")[0] : label}
             </a>
           ))}
@@ -122,6 +132,39 @@ const App = () => {
             )}
           </Waiting>
         )}
+        {(page === "temen" || page === "ruang") && (
+          <Waiting of={account} retry={reloadAccount}>
+            {(who) => (
+              <Waiting of={catalog} retry={retryCatalog}>
+                {(value) =>
+                  page === "ruang" && route.id !== null ? (
+                    <Room key={route.id} catalog={value} code={route.id} onTable={setInRoom} />
+                  ) : (
+                    <Invite catalog={value} signedIn={who.user !== null} />
+                  )
+                }
+              </Waiting>
+            )}
+          </Waiting>
+        )}
+        {page === "catatan" && (
+          <Waiting of={account} retry={reloadAccount}>
+            {(who) =>
+              who.user ? (
+                <Matches />
+              ) : (
+                <div class="stack narrow">
+                  <PlayTabs current="catatan" />
+                  <h1 class="title">Catatan match</h1>
+                  <p class="soft">Catat hasil main lu sama orang, biar kelihatan deck mana yang jalan. Masuk dulu buat mulai.</p>
+                  <a class="btn main" href="#/akun">
+                    Masuk
+                  </a>
+                </div>
+              )
+            }
+          </Waiting>
+        )}
         {page === "deck-bagi" && (
           <Waiting of={catalog} retry={retryCatalog}>
             {(value) => <SharedDeck catalog={value} code={route.id} signedIn={account.state === "ready" && account.value.user !== null} />}
@@ -138,9 +181,20 @@ const App = () => {
           </Waiting>
         )}
       </main>
-      {opened && <CardSheet key={opened.cardNo} card={opened} onClose={() => (location.hash = `#/${page}`)} />}
+      {opened && (
+        <CardSheet key={opened.cardNo} card={opened}
+          onClose={() => (location.hash = `#/${page}`)}
+          browse={{
+            before: spot > 0 ? list[spot - 1] : undefined,
+            after: spot >= 0 ? list[spot + 1] : undefined,
+            versions: catalog.state === "ready" ? otherVersions(catalog.value.cards, opened) : [],
+            open: (next) => openCard(next.cardNo),
+          }}
+        />
+      )}
     </>
   );
 };
 
+resumeInvite();
 render(<App />, document.getElementById("app") as HTMLElement);

@@ -1,8 +1,8 @@
 import type { Card } from "../../src/cards/schema.js";
 import { deckIssues, deckRules, totalCount, type DeckCard, type DeckIssue } from "../../src/deck/analyze.js";
 import type { CardList } from "../../src/deck/schema.js";
-import type { Catalog } from "./data.js";
-import { colorLabel } from "./text.js";
+import type { Catalog, Quantities } from "./data.js";
+import { cardName, colorLabel } from "./text.js";
 
 export type Counts = ReadonlyMap<string, number>;
 
@@ -19,6 +19,14 @@ export const cardsIn = (counts: Counts, catalog: Catalog): DeckCard[] =>
     .sort((left, right) => (left.level ?? 0) - (right.level ?? 0) || left.cardNo.localeCompare(right.cardNo));
 
 export const pileOf = (cards: DeckCard[]): Card[] => cards.flatMap((card) => Array<Card>(card.count).fill(card));
+
+export const missingOf = (cards: DeckCard[], owned: Quantities): DeckCard[] =>
+  cards.flatMap((card) => {
+    const short = card.count - (owned.get(card.cardNo) ?? 0);
+    return short > 0 ? [{ ...card, count: short }] : [];
+  });
+
+export const missingAsText = (missing: DeckCard[]): string => missing.map((card) => `${card.count}x ${cardName(card)} (${card.cardNo})`).join("\n");
 
 const describe = (issue: DeckIssue): string => {
   if (issue.kind === "size") {
