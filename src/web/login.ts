@@ -17,6 +17,11 @@ const redirect = (location: string, cookies: string[] = []): Response => {
   return new Response(null, { status: 302, headers });
 };
 
+export const isPendingLogin = (request: Request): boolean => {
+  const state = new URL(request.url).searchParams.get("state");
+  return state !== null && state === readCookie(request, pendingCookie);
+};
+
 export const signedIn = async (environment: Environment, session: Session): Promise<Response> => {
   await rememberUser(environment.DB, session.userId, session.name);
   return redirect("/", [await startSession(environment.OAUTH_KV, session), setCookie(pendingCookie, "", 0)]);

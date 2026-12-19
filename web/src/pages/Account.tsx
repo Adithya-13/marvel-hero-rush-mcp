@@ -12,6 +12,7 @@ export const Account = ({ account, failed, onChange }: { account: AccountData; f
         <button class="btn" onClick={() => logout().then(onChange)}>
           Keluar
         </button>
+        <a class="soft" href="/privasi">Data apa yang disimpan</a>
       </section>
     );
   }
@@ -26,6 +27,7 @@ export const Account = ({ account, failed, onChange }: { account: AccountData; f
           Masuk pakai {providerLabel[provider] ?? provider}
         </a>
       ))}
+      <a class="soft" href="/privasi">Data apa yang disimpan</a>
     </section>
   );
 };

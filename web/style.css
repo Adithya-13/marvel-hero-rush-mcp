@@ -16,6 +16,7 @@ main{padding-block:8px 48px}
 .tabs [aria-current=page]{border-color:var(--hot)}
 .stack{display:grid;gap:12px;align-content:start}
 .narrow{max-width:420px}
+.prose{max-width:65ch}.prose ul{padding-inline-start:20px;display:grid;gap:6px}.prose h1{display:block;font-size:28px}.prose h2{font-size:20px;margin-top:8px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .soft{color:var(--soft);font-size:15px}
 .search,select{min-height:48px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);width:100%}

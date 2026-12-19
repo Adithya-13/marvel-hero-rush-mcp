@@ -16,7 +16,7 @@ await build({
   jsxImportSource: "preact",
 });
 await Promise.all(
-  ["index.html", "style.css", "_headers"].map((name) => copyFile(at(`web/${name}`), at(`public/${name}`))),
+  ["index.html", "privasi.html", "style.css", "_headers"].map((name) => copyFile(at(`web/${name}`), at(`public/${name}`))),
 );
 const cards: unknown = JSON.parse(await readFile(at("data/cards.json"), "utf8"));
 await writeFile(at("public/data/cards.json"), JSON.stringify(cards));
