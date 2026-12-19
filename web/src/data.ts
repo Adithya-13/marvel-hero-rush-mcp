@@ -1,5 +1,6 @@
 import type { Card } from "../../src/cards/schema.js";
 import type { CardList } from "../../src/deck/schema.js";
+import type { GameSummary, SavedGame } from "../../src/game/schema.js";
 
 export type Catalog = { cards: Card[]; byNumber: Map<string, Card>; series: string[] };
 export type Account = { user: { name: string } | null; providers: string[] };
@@ -55,6 +56,25 @@ export const saveDeck = async (previousName: string | null, deck: CardList): Pro
 export const removeDeck = async (name: string): Promise<void> => {
   const response = await fetch(`/api/decks/${encodeURIComponent(name)}`, { method: "DELETE" });
   if (!response.ok) throw new Error(`decks: ${response.status}`);
+};
+
+export const loadGames = async (): Promise<GameSummary[]> => ((await (await get("/api/games")).json()) as { games: GameSummary[] }).games;
+
+export const loadGame = async (id: string): Promise<SavedGame | null> => {
+  const response = await fetch(`/api/games/${encodeURIComponent(id)}`);
+  if (response.status === 404 || response.status === 401) return null;
+  if (!response.ok) throw new Error(`games: ${response.status}`);
+  return ((await response.json()) as { game: SavedGame }).game;
+};
+
+export const saveGame = async (game: SavedGame): Promise<void> => {
+  const response = await fetch("/api/games", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(game) });
+  if (!response.ok) throw new Error(`games: ${response.status}`);
+};
+
+export const removeGame = async (id: string): Promise<void> => {
+  const response = await fetch(`/api/games/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!response.ok) throw new Error(`games: ${response.status}`);
 };
 
 export const logout = async (): Promise<void> => {

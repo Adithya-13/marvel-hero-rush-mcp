@@ -8,6 +8,9 @@ import { CardSheet } from "./pages/CardSheet.js";
 import { Cards } from "./pages/Cards.js";
 import { Collection } from "./pages/Collection.js";
 import { Decks } from "./pages/Decks.js";
+import { GameReplay } from "./pages/GameReplay.js";
+import { Play } from "./pages/Play.js";
+import { PlayTable } from "./pages/PlayTable.js";
 import { SharedDeck } from "./pages/SharedDeck.js";
 import { Rules } from "./pages/Rules.js";
 
@@ -15,6 +18,7 @@ const pages = [
   { id: "kartu", label: "Kartu" },
   { id: "koleksi", label: "Koleksi" },
   { id: "deck", label: "Deck" },
+  { id: "main", label: "Main" },
   { id: "aturan", label: "Aturan" },
   { id: "akun", label: "Akun" },
 ] as const;
@@ -42,9 +46,10 @@ const App = () => {
   const [filter, setFilter] = useState<CardFilter>({});
   const page = route.page === "deck-bagi" || pages.some(({ id }) => id === route.page) ? route.page : "kartu";
   const opened = catalog.state === "ready" && (page === "kartu" || page === "koleksi") && route.id ? catalog.value.byNumber.get(route.id) : undefined;
+  const atTable = page === "main" && route.id !== null;
   return (
     <>
-      <header>
+      <header class={atTable ? "slim" : undefined}>
         <a class="brand" href="#/kartu" aria-label="Hero Rush, ke daftar kartu">
           Hero <b>Rush</b>
         </a>
@@ -56,7 +61,7 @@ const App = () => {
           ))}
         </nav>
       </header>
-      <main>
+      <main class={atTable ? "wide" : undefined}>
         {page === "kartu" && (
           <Waiting of={catalog} retry={retryCatalog}>
             {(value) => <Cards catalog={value} filter={filter} onFilter={setFilter} />}
@@ -98,6 +103,23 @@ const App = () => {
                 </div>
               )
             }
+          </Waiting>
+        )}
+        {page === "main" && (
+          <Waiting of={account} retry={reloadAccount}>
+            {(who) => (
+              <Waiting of={catalog} retry={retryCatalog}>
+                {(value) =>
+                  route.id === null ? (
+                    <Play catalog={value} signedIn={who.user !== null} />
+                  ) : route.id === "game" ? (
+                    <PlayTable catalog={value} signedIn={who.user !== null} />
+                  ) : (
+                    <GameReplay catalog={value} id={route.id} />
+                  )
+                }
+              </Waiting>
+            )}
           </Waiting>
         )}
         {page === "deck-bagi" && (
