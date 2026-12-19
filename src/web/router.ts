@@ -1,20 +1,11 @@
 import type { Environment } from "../environment.js";
 import { isWithinLimit, tooManyRequests } from "../limits.js";
 import { isAllowedLocalRequest } from "../mcp/access.js";
+import { handleCollection } from "./collection.js";
+import { isSameOrigin, json } from "./http.js";
 import { beginLogin, finishLogin, isPendingLogin, signedIn } from "./login.js";
 import { isProviderId, providerFor, providerIds } from "./providers.js";
 import { endSession, readSession } from "./session.js";
-
-const json = (value: unknown, status = 200): Response =>
-  new Response(JSON.stringify(value), {
-    status,
-    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
-  });
-
-const isSameOrigin = (request: Request): boolean => {
-  const origin = request.headers.get("origin");
-  return origin !== null && URL.canParse(origin) && new URL(origin).host === new URL(request.url).host;
-};
 
 const describeAccount = async (request: Request, environment: Environment): Promise<Response> => {
   const session = await readSession(environment.OAUTH_KV, request);
@@ -44,6 +35,7 @@ export const handleWeb = async (request: Request, environment: Environment): Pro
   if (first === "api" && second === "me" && !third) {
     return request.method === "GET" ? describeAccount(request, environment) : json({ error: "Method not allowed" }, 405);
   }
+  if (first === "api" && second === "collection" && !third) return handleCollection(request, environment);
   if (first === "logout" && !second) {
     if (request.method !== "POST" || !isSameOrigin(request)) return json({ error: "Forbidden" }, 403);
     const cleared = await endSession(environment.OAUTH_KV, request);

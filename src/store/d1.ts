@@ -31,6 +31,20 @@ export const changeCollection = async ({ db, userId }: Store, changes: Collectio
   await db.batch([...statements, db.prepare("DELETE FROM collection WHERE user_id = ? AND quantity = 0").bind(userId)]);
 };
 
+export const setCollection = async ({ db, userId }: Store, items: Owned[]): Promise<void> => {
+  await db.batch(
+    items.map(({ cardNo, quantity }) =>
+      quantity === 0
+        ? db.prepare("DELETE FROM collection WHERE user_id = ? AND card_no = ?").bind(userId, cardNo)
+        : db
+            .prepare(
+              "INSERT INTO collection (user_id, card_no, quantity) VALUES (?, ?, ?) ON CONFLICT(user_id, card_no) DO UPDATE SET quantity = excluded.quantity",
+            )
+            .bind(userId, cardNo, quantity),
+    ),
+  );
+};
+
 export const saveDeck = async ({ db, userId }: Store, { name, entries }: CardList): Promise<void> => {
   await db
     .prepare(

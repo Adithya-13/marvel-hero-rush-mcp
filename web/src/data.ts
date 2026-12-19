@@ -22,6 +22,22 @@ export const loadRules = async (): Promise<string> => (await get("/data/rules.tx
 
 export const loadAccount = async (): Promise<Account> => (await (await get("/api/me")).json()) as Account;
 
+export type Quantities = ReadonlyMap<string, number>;
+
+export const loadCollection = async (): Promise<Quantities> => {
+  const { cards } = (await (await get("/api/collection")).json()) as { cards: { cardNo: string; quantity: number }[] };
+  return new Map(cards.map(({ cardNo, quantity }) => [cardNo, quantity]));
+};
+
+export const saveQuantities = async (items: { cardNo: string; quantity: number }[]): Promise<void> => {
+  const response = await fetch("/api/collection", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items }),
+  });
+  if (!response.ok) throw new Error(`collection: ${response.status}`);
+};
+
 export const logout = async (): Promise<void> => {
   await fetch("/logout", { method: "POST" });
 };
