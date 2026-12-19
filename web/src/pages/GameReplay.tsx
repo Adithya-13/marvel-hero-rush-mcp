@@ -6,6 +6,7 @@ import { loadGame, removeGame, type Catalog } from "../data.js";
 import { redraw, settle } from "../play/motion.js";
 import { buildSteps, moveLines, pickedOption, relatedCards, type Step } from "../play/replay.js";
 import { readGame } from "../play/saved.js";
+import { isSimulatedGame, simulatedGame } from "../play/simulation.js";
 import { adoptCatalog, cardHtml, cards as tableCards, fitHands, images, logHtml, matHtml } from "../play/view.js";
 import { useCardPeek } from "./CardPeek.js";
 import { Dialog } from "./Dialog.js";
@@ -112,8 +113,8 @@ const Viewer = ({ catalog, source, id }: { catalog: Catalog; source: Source; id:
   };
   return (
     <>
-      <a class="back leave" href="#/main">
-        Balik ke menu Main
+      <a class="back leave" href={isSimulatedGame(id) ? "#/simulasi" : "#/main"}>
+        {isSimulatedGame(id) ? "Balik ke simulasi" : "Balik ke menu Main"}
       </a>
       <div data-panel="tonton" class="play" onClick={peek.onClick}>
         <div class="mat" id="mat" ref={mat} />
@@ -258,6 +259,10 @@ export const GameReplay = ({ catalog, id }: { catalog: Catalog; id: string }) =>
     if (id === LAST_GAME) {
       const local = readGame();
       return setFound(local ? { state: "ready", source: { title: `${local.myDeck} lawan ${local.foeDeck}`, record: local.record, stored: false, seat: 0, won: null } } : { state: "missing" });
+    }
+    if (isSimulatedGame(id)) {
+      const game = simulatedGame(id);
+      return setFound(game ? { state: "ready", source: { title: game.record.setup.names.join(" lawan "), record: game.record, stored: false, seat: 0, won: null } } : { state: "missing" });
     }
     let current = true;
     loadGame(id).then(

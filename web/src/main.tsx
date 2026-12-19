@@ -16,6 +16,7 @@ import { Play } from "./pages/Play.js";
 import { PlayTable } from "./pages/PlayTable.js";
 import { PlayTabs } from "./pages/PlayTabs.js";
 import { Room } from "./pages/Room.js";
+import { Simulation } from "./pages/Simulation.js";
 import { SharedDeck } from "./pages/SharedDeck.js";
 import { Rules } from "./pages/Rules.js";
 
@@ -27,7 +28,7 @@ const pages = [
   { id: "aturan", label: "Aturan" },
   { id: "akun", label: "Akun" },
 ] as const;
-const nested: Record<string, string> = { "deck-bagi": "deck", catatan: "main", temen: "main", ruang: "main" };
+const nested: Record<string, string> = { "deck-bagi": "deck", catatan: "main", simulasi: "main", temen: "main", ruang: "main" };
 
 const Waiting = <T,>({ of, retry, children }: { of: Loaded<T>; retry: () => void; children: (value: T) => preact.ComponentChildren }) => {
   if (of.state === "loading") return <p class="empty">Bentar, lagi dimuat.</p>;
@@ -128,6 +129,15 @@ const App = () => {
                     <GameReplay catalog={value} id={route.id} />
                   )
                 }
+              </Waiting>
+            )}
+          </Waiting>
+        )}
+        {page === "simulasi" && (
+          <Waiting of={account} retry={reloadAccount}>
+            {(who) => (
+              <Waiting of={catalog} retry={retryCatalog}>
+                {(value) => <Simulation catalog={value} signedIn={who.user !== null} />}
               </Waiting>
             )}
           </Waiting>
