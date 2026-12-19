@@ -11,17 +11,6 @@ export const colors: readonly { id: Color; label: string }[] = [
 
 export const cardName = (card: Card): string => card.name.id ?? card.name.en ?? card.cardNo;
 
-export const cardFacts = (card: Card): string =>
-  [
-    card.cardNo,
-    card.level === null ? null : `Lv${card.level}`,
-    card.power === null ? null : `Power ${card.power}`,
-    card.range === null ? null : `R${card.range}`,
-    card.traits.join("/") || null,
-  ]
-    .filter(Boolean)
-    .join(" \u00b7 ");
-
 export const pictureUrl = (card: Card, width: 320 | 640): string | null =>
   card.image ? `${card.image}?imageView2/2/w/${width}/q/80/format/webp/ignore-error/1` : null;
 

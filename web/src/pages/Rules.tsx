@@ -21,6 +21,7 @@ export const Rules = ({ rules }: { rules: string }) => {
   const found = useMemo(() => searchRules(rules, query, limit + 1), [rules, query]);
   return (
     <section class="stack">
+      <h1 class="title">Buku aturan</h1>
       <input
         type="search"
         class="search"
@@ -32,9 +33,9 @@ export const Rules = ({ rules }: { rules: string }) => {
       {terms.length === 0 ? (
         <div class="stack">
           <p class="soft">Isinya buku aturan resmi versi 1.03. Ketik kata kunci, atau coba salah satu ini:</p>
-          <div class="chips">
+          <div class="opts">
             {examples.map((example) => (
-              <button class="chip" onClick={() => setQuery(example)}>
+              <button class="opt" onClick={() => setQuery(example)}>
                 {example}
               </button>
             ))}

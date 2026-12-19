@@ -42,7 +42,9 @@ const App = () => {
   return (
     <>
       <header>
-        <h1>Hero Rush</h1>
+        <a class="brand" href="#/kartu" aria-label="Hero Rush, ke daftar kartu">
+          Hero <b>Rush</b>
+        </a>
         <nav class="tabs" aria-label="Halaman">
           {pages.map(({ id, label }) => (
             <a href={`#/${id}`} aria-current={page === id ? "page" : undefined}>
@@ -66,7 +68,7 @@ const App = () => {
                 </Waiting>
               ) : (
                 <div class="stack narrow">
-                  <h2>Koleksi</h2>
+                  <h1 class="title">Koleksi lu</h1>
                   <p class="soft">Catat kartu yang lu punya, biar pas bikin deck kelihatan mana yang kurang. Masuk dulu buat mulai.</p>
                   <a class="btn main" href="#/akun">
                     Masuk
