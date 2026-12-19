@@ -7,11 +7,14 @@ import { Account } from "./pages/Account.js";
 import { CardSheet } from "./pages/CardSheet.js";
 import { Cards } from "./pages/Cards.js";
 import { Collection } from "./pages/Collection.js";
+import { Decks } from "./pages/Decks.js";
+import { SharedDeck } from "./pages/SharedDeck.js";
 import { Rules } from "./pages/Rules.js";
 
 const pages = [
   { id: "kartu", label: "Kartu" },
   { id: "koleksi", label: "Koleksi" },
+  { id: "deck", label: "Deck" },
   { id: "aturan", label: "Aturan" },
   { id: "akun", label: "Akun" },
 ] as const;
@@ -37,7 +40,7 @@ const App = () => {
   const [rules, retryRules] = useLoaded(loadRules);
   const [account, reloadAccount] = useLoaded(loadAccount);
   const [filter, setFilter] = useState<CardFilter>({});
-  const page = pages.some(({ id }) => id === route.page) ? route.page : "kartu";
+  const page = route.page === "deck-bagi" || pages.some(({ id }) => id === route.page) ? route.page : "kartu";
   const opened = catalog.state === "ready" && (page === "kartu" || page === "koleksi") && route.id ? catalog.value.byNumber.get(route.id) : undefined;
   return (
     <>
@@ -47,7 +50,7 @@ const App = () => {
         </a>
         <nav class="tabs" aria-label="Halaman">
           {pages.map(({ id, label }) => (
-            <a href={`#/${id}`} aria-current={page === id ? "page" : undefined}>
+            <a href={`#/${id}`} aria-current={page === id || (id === "deck" && page === "deck-bagi") ? "page" : undefined}>
               {id === "akun" && account.state === "ready" && account.value.user ? account.value.user.name.split(" ")[0] : label}
             </a>
           ))}
@@ -76,6 +79,30 @@ const App = () => {
                 </div>
               )
             }
+          </Waiting>
+        )}
+        {page === "deck" && (
+          <Waiting of={account} retry={reloadAccount}>
+            {(who) =>
+              who.user ? (
+                <Waiting of={catalog} retry={retryCatalog}>
+                  {(value) => <Decks catalog={value} deckName={route.id} />}
+                </Waiting>
+              ) : (
+                <div class="stack narrow">
+                  <h1 class="title">Deck lu</h1>
+                  <p class="soft">Susun deck, cek sah atau belum, terus latihan tangan awal. Masuk dulu buat mulai.</p>
+                  <a class="btn main" href="#/akun">
+                    Masuk
+                  </a>
+                </div>
+              )
+            }
+          </Waiting>
+        )}
+        {page === "deck-bagi" && (
+          <Waiting of={catalog} retry={retryCatalog}>
+            {(value) => <SharedDeck catalog={value} code={route.id} signedIn={account.state === "ready" && account.value.user !== null} />}
           </Waiting>
         )}
         {page === "aturan" && (

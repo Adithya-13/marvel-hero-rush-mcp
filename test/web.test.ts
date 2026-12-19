@@ -107,6 +107,11 @@ describe("web routes", () => {
     expect(statuses).toEqual([404, 404, 404]);
   });
 
+  it.each(["/api/collection", "/api/decks"])("keeps %s for signed-in players", async (path) => {
+    const response = await handleWeb(new Request(`https://site.test${path}`), environment());
+    expect(response?.status).toBe(401);
+  });
+
   it("only signs out on a same-origin POST", async () => {
     const env = environment();
     const cookie = await startSession(env.OAUTH_KV, { userId: "1", name: "Ana" });

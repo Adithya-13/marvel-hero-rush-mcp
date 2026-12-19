@@ -1,0 +1,35 @@
+import type { Card } from "../../src/cards/schema.js";
+import { deckIssues, deckRules, totalCount, type DeckCard, type DeckIssue } from "../../src/deck/analyze.js";
+import type { CardList } from "../../src/deck/schema.js";
+import type { Catalog } from "./data.js";
+import { colorLabel } from "./text.js";
+
+export type Counts = ReadonlyMap<string, number>;
+
+export const countsOf = (deck: CardList): Counts => new Map(deck.entries.map(({ cardNo, count }) => [cardNo, count]));
+
+export const entriesOf = (counts: Counts): CardList["entries"] => [...counts].map(([cardNo, count]) => ({ cardNo, count }));
+
+export const cardsIn = (counts: Counts, catalog: Catalog): DeckCard[] =>
+  [...counts]
+    .flatMap(([cardNo, count]) => {
+      const card = catalog.byNumber.get(cardNo);
+      return card ? [{ ...card, count }] : [];
+    })
+    .sort((left, right) => (left.level ?? 0) - (right.level ?? 0) || left.cardNo.localeCompare(right.cardNo));
+
+export const pileOf = (cards: DeckCard[]): Card[] => cards.flatMap((card) => Array<Card>(card.count).fill(card));
+
+const describe = (issue: DeckIssue): string => {
+  if (issue.kind === "size") {
+    return issue.size < deckRules.size
+      ? `Kurang ${deckRules.size - issue.size} kartu, harus pas ${deckRules.size}`
+      : `Kelebihan ${issue.size - deckRules.size} kartu, harus pas ${deckRules.size}`;
+  }
+  if (issue.kind === "colors") return `Kebanyakan warna (${issue.colors.map(colorLabel).join(", ")}), maksimal ${deckRules.maxColors}`;
+  return `${issue.name} ada ${issue.count} lembar, maksimal ${deckRules.maxPerName}`;
+};
+
+export const problemsOf = (cards: DeckCard[]): string[] => deckIssues(cards).map(describe);
+
+export const sizeOf = totalCount;

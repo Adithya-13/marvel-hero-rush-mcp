@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseCardList } from "../src/collection/parse.js";
+import { decodeDeck, deckAsText, encodeDeck } from "../src/deck/share.js";
 
 describe("pasted card lists", () => {
   it.each([
@@ -23,5 +24,22 @@ describe("pasted card lists", () => {
 
   it("does not read part of a longer number", () => {
     expect(parseCardList("BP02-0711").entries).toEqual([]);
+  });
+});
+
+describe("shared decks", () => {
+  const deck = { name: "G \u00b7 Biru-Ungu (BP02)", entries: [{ cardNo: "BP02-071", count: 3 }, { cardNo: "SD03-002", count: 2 }] };
+
+  it("round-trips through a link-safe code", () => {
+    const code = encodeDeck(deck);
+    expect([/^[A-Za-z0-9_-]+$/.test(code), decodeDeck(code)]).toEqual([true, deck]);
+  });
+
+  it("writes a list the paste reader understands", () => {
+    expect(deckAsText(deck)).toBe("3 BP02-071\n2 SD03-002");
+  });
+
+  it.each(["", "!!!", Buffer.from("Deck\nbukan kartu").toString("base64url"), encodeDeck({ name: "", entries: [] })])("rejects the broken code %j", (code) => {
+    expect(decodeDeck(code)).toBeNull();
   });
 });

@@ -54,6 +54,20 @@ export const saveDeck = async ({ db, userId }: Store, { name, entries }: CardLis
     .run();
 };
 
+export const replaceDeck = async ({ db, userId }: Store, previousName: string | null, { name, entries }: CardList): Promise<void> => {
+  const upsert = db
+    .prepare(
+      "INSERT INTO decks (user_id, name, entries) VALUES (?, ?, ?) ON CONFLICT(user_id, name) DO UPDATE SET entries = excluded.entries, updated_at = CURRENT_TIMESTAMP",
+    )
+    .bind(userId, name, JSON.stringify(entries));
+  const removal = db.prepare("DELETE FROM decks WHERE user_id = ? AND name = ?").bind(userId, previousName);
+  await db.batch(previousName !== null && previousName !== name ? [removal, upsert] : [upsert]);
+};
+
+export const deleteDeck = async ({ db, userId }: Store, name: string): Promise<void> => {
+  await db.prepare("DELETE FROM decks WHERE user_id = ? AND name = ?").bind(userId, name).run();
+};
+
 export const listDecks = async ({ db, userId }: Store): Promise<CardList[]> => {
   const { results } = await db
     .prepare("SELECT name, entries FROM decks WHERE user_id = ? ORDER BY name")

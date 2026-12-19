@@ -24,16 +24,29 @@ const countBy = (cards: DeckCard[], keyOf: (card: DeckCard) => string): Record<s
     return { ...totals, [key]: (totals[key] ?? 0) + card.count };
   }, {});
 
-export const validateDeck = (cards: DeckCard[]): string[] => {
+export type DeckIssue =
+  | { kind: "size"; size: number }
+  | { kind: "colors"; colors: string[] }
+  | { kind: "copies"; name: string; count: number };
+
+export const deckIssues = (cards: DeckCard[]): DeckIssue[] => {
   const size = totalCount(cards);
   const colors = Object.keys(countBy(cards, (card) => card.color ?? "unknown"));
   const overLimit = Object.entries(countBy(cards, displayName)).filter(([, count]) => count > deckRules.maxPerName);
   return [
-    ...(size === deckRules.size ? [] : [`size ${size}, expected ${deckRules.size}`]),
-    ...(colors.length <= deckRules.maxColors ? [] : [`too many colors: ${colors.join(", ")}`]),
-    ...overLimit.map(([name, count]) => `${name}: ${count} copies`),
+    ...(size === deckRules.size ? [] : [{ kind: "size" as const, size }]),
+    ...(colors.length <= deckRules.maxColors ? [] : [{ kind: "colors" as const, colors }]),
+    ...overLimit.map(([name, count]) => ({ kind: "copies" as const, name, count })),
   ];
 };
+
+const describeIssue = (issue: DeckIssue): string => {
+  if (issue.kind === "size") return `size ${issue.size}, expected ${deckRules.size}`;
+  if (issue.kind === "colors") return `too many colors: ${issue.colors.join(", ")}`;
+  return `${issue.name}: ${issue.count} copies`;
+};
+
+export const validateDeck = (cards: DeckCard[]): string[] => deckIssues(cards).map(describeIssue);
 
 export const hasCounterCall = (card: Card): boolean =>
   /^(\[COUNTER\]|COUNTER(?![-·]))/.test(card.effect.en ?? card.effect.id ?? "");
