@@ -6,6 +6,15 @@ export type CollectionChange = { cardNo: string; delta: number };
 export type Store = { db: D1Database; userId: string };
 export type Owned = { cardNo: string; quantity: number };
 
+export const rememberUser = async (db: D1Database, userId: string, displayName: string): Promise<void> => {
+  await db
+    .prepare(
+      "INSERT INTO users (user_id, display_name) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET display_name = excluded.display_name",
+    )
+    .bind(userId, displayName)
+    .run();
+};
+
 export const listCollection = async ({ db, userId }: Store): Promise<Owned[]> => {
   const { results } = await db
     .prepare("SELECT card_no AS cardNo, quantity FROM collection WHERE user_id = ? ORDER BY card_no")

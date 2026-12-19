@@ -12,6 +12,7 @@ export const rawCardSchema = z.object({
   power: z.string(),
   attack_range: z.string(),
   product_series: z.string(),
+  image: z.object({ url: z.string() }).nullish(),
 });
 
 export const rawPageSchema = z.object({
@@ -37,6 +38,7 @@ export type Card = {
   rarities: string[];
   name: Localized;
   effect: Localized;
+  image: string | null;
 };
 
 export type Conflict = {

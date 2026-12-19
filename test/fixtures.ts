@@ -12,6 +12,7 @@ const card = (index: number, color: Color, level: number, effect: string): Card 
   rarities: ["C"],
   name: { en: `[Sample ${index}] Hero`, id: `[Contoh ${index}] Hero` },
   effect: { en: effect, id: effect },
+  image: null,
 });
 
 export const catalog: Card[] = Array.from({ length: 20 }, (_, index) =>
