@@ -3,8 +3,8 @@ import type { Card } from "../../../src/cards/schema.js";
 import { decodeDeck } from "../../../src/deck/share.js";
 import { saveDeck, type Catalog } from "../data.js";
 import { cardsIn, countsOf } from "../deck.js";
-import { CardCount } from "./CardCount.js";
 import { CardSheet } from "./CardSheet.js";
+import { CardTile } from "./CardTile.js";
 import { DeckStats } from "./DeckStats.js";
 import { DeckSummary } from "./DeckSummary.js";
 
@@ -57,9 +57,9 @@ export const SharedDeck = ({ catalog, code, signedIn }: { catalog: Catalog; code
           {keptLabel[kept]}
         </span>
       </div>
-      <div class="grid">
+      <div class="grid dense">
         {cards.map((card) => (
-          <CardCount key={card.cardNo} card={card} quantity={card.count} max={card.count} open={() => setReading(card)} />
+          <CardTile key={card.cardNo} card={card} count={card.count} onPick={() => setReading(card)} />
         ))}
       </div>
       <DeckStats cards={cards} owned={null} />

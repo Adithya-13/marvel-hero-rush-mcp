@@ -1,4 +1,4 @@
-import type { Card } from "../../src/cards/schema.js";
+import type { Card, Color } from "../../src/cards/schema.js";
 import { deckIssues, deckRules, totalCount, type DeckCard, type DeckIssue } from "../../src/deck/analyze.js";
 import type { CardList } from "../../src/deck/schema.js";
 import type { Catalog, Quantities } from "./data.js";
@@ -41,3 +41,25 @@ const describe = (issue: DeckIssue): string => {
 export const problemsOf = (cards: DeckCard[]): string[] => deckIssues(cards).map(describe);
 
 export const sizeOf = totalCount;
+
+export const colorsOf = (deck: CardList, catalog: Catalog): Color[] => [...new Set(cardsIn(countsOf(deck), catalog).flatMap((card) => card.color ?? []))];
+
+export const averageLevel = (cards: DeckCard[]): number => (cards.length === 0 ? 0 : cards.reduce((sum, card) => sum + (card.level ?? 0) * card.count, 0) / totalCount(cards));
+
+export const deckLink = (name: string): string => `#/deck/${encodeURIComponent(name)}`;
+
+const lastDeckKey = "mhr-deck-terakhir";
+export const lastDeck = (): string | null => {
+  try {
+    return localStorage.getItem(lastDeckKey);
+  } catch {
+    return null;
+  }
+};
+export const rememberDeck = (name: string): void => {
+  try {
+    localStorage.setItem(lastDeckKey, name);
+  } catch {
+    return;
+  }
+};

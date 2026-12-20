@@ -37,7 +37,10 @@ export const Cards = ({ catalog, filter, onFilter }: Props) => {
         value={filter.query ?? ""}
         onInput={(event) => change({ query: event.currentTarget.value })}
       />
-      <CardFilters filter={filter} series={catalog.series} onChange={change} />
+      <details>
+        <summary>{isFiltered({ ...filter, query: undefined }) ? "Filter nyala" : "Filter"}</summary>
+        <CardFilters filter={filter} series={catalog.series} onChange={change} />
+      </details>
       <p class="soft">
         <b class="num">{found.length}</b> kartu
         {filtered && (
@@ -49,7 +52,7 @@ export const Cards = ({ catalog, filter, onFilter }: Props) => {
       {found.length === 0 ? (
         <p class="empty">Nggak ada kartu yang cocok. Coba kata lain atau hapus filter.</p>
       ) : (
-        <div class="grid">
+        <div class="grid dense">
           {found.slice(0, shown).map((card) => (
             <Tile key={card.cardNo} card={card} />
           ))}

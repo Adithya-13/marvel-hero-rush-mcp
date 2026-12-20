@@ -43,9 +43,14 @@ export const saveQuantities = async (items: { cardNo: string; quantity: number }
   if (!response.ok) throw new Error(`collection: ${response.status}`);
 };
 
-export const loadDecks = async (): Promise<CardList[]> => ((await (await get("/api/decks")).json()) as { decks: CardList[] }).decks;
+let lastDeckSave: Promise<unknown> = Promise.resolve();
 
-export const saveDeck = async (previousName: string | null, deck: CardList): Promise<"saved" | "taken"> => {
+export const loadDecks = async (): Promise<CardList[]> => {
+  await lastDeckSave;
+  return ((await (await get("/api/decks")).json()) as { decks: CardList[] }).decks;
+};
+
+const putDeck = async (previousName: string | null, deck: CardList): Promise<"saved" | "taken"> => {
   const response = await fetch("/api/decks", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -54,6 +59,12 @@ export const saveDeck = async (previousName: string | null, deck: CardList): Pro
   if (response.status === 409) return "taken";
   if (!response.ok) throw new Error(`decks: ${response.status}`);
   return "saved";
+};
+
+export const saveDeck = (previousName: string | null, deck: CardList): Promise<"saved" | "taken"> => {
+  const saving = lastDeckSave.then(() => putDeck(previousName, deck));
+  lastDeckSave = saving.catch(() => undefined);
+  return saving;
 };
 
 export const removeDeck = async (name: string): Promise<void> => {

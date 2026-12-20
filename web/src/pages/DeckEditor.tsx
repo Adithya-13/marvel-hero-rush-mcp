@@ -5,24 +5,25 @@ import { deckRules } from "../../../src/deck/analyze.js";
 import type { CardList } from "../../../src/deck/schema.js";
 import { deckAsText, encodeDeck } from "../../../src/deck/share.js";
 import { saveDeck, type Catalog, type Quantities } from "../data.js";
-import { cardsIn, countsOf, entriesOf, missingOf, pileOf, sizeOf, type Counts } from "../deck.js";
-import { CardCount } from "./CardCount.js";
-import { CardFilters } from "./CardFilters.js";
+import { averageLevel, cardsIn, countsOf, entriesOf, missingOf, pileOf, problemsOf, sizeOf, type Counts } from "../deck.js";
+import { sortCards, type SortId } from "../sorting.js";
+import { CardFilters, isFiltered } from "./CardFilters.js";
 import { CardSheet } from "./CardSheet.js";
+import { CardTile } from "./CardTile.js";
+import { CardTray } from "./CardTray.js";
 import { DeckForm } from "./DeckForm.js";
 import { DeckHand } from "./DeckHand.js";
 import { DeckStats } from "./DeckStats.js";
-import { DeckSummary } from "./DeckSummary.js";
 import { Dialog } from "./Dialog.js";
 import { SaveStatus, type Saving } from "./SaveStatus.js";
+import { SortPicker } from "./SortPicker.js";
 
 const pageSize = 60;
 const saveDelay = 700;
 const views = [
-  { id: "cards", label: "Isi deck" },
-  { id: "add", label: "Tambah kartu" },
+  { id: "build", label: "Susun" },
   { id: "stats", label: "Analisa" },
-  { id: "hand", label: "Latihan tangan" },
+  { id: "hand", label: "Latihan" },
 ] as const;
 type View = (typeof views)[number]["id"];
 
@@ -30,19 +31,21 @@ type Props = {
   catalog: Catalog;
   deck: CardList;
   owned: Quantities | null;
-  onSaved: (previousName: string, deck: CardList) => void;
+  onChanged: (previousName: string, deck: CardList) => void;
   onDelete: (name: string) => Promise<void>;
 };
 
-export const DeckEditor = ({ catalog, deck, owned, onSaved, onDelete }: Props) => {
+export const DeckEditor = ({ catalog, deck, owned, onChanged, onDelete }: Props) => {
   const [counts, setCounts] = useState<Counts>(() => countsOf(deck));
-  const [view, setView] = useState<View>(deck.entries.length === 0 ? "add" : "cards");
+  const [view, setView] = useState<View>("build");
   const [saving, setSaving] = useState<Saving>("idle");
   const [filter, setFilter] = useState<CardFilter>({});
-  const [onlyOwned, setOnlyOwned] = useState(false);
+  const [everyCard, setEveryCard] = useState(false);
+  const [sort, setSort] = useState<SortId>("level");
   const [shown, setShown] = useState(pageSize);
+  const [picked, setPicked] = useState<Card | null>(null);
   const [reading, setReading] = useState<Card | null>(null);
-  const [panel, setPanel] = useState<"rename" | "delete" | null>(null);
+  const [panel, setPanel] = useState<"menu" | "rename" | "delete" | null>(null);
   const [copied, setCopied] = useState("");
   const latest = useRef(counts);
   const dirty = useRef(false);
@@ -55,7 +58,6 @@ export const DeckEditor = ({ catalog, deck, owned, onSaved, onDelete }: Props) =
     saveDeck(deck.name, saved).then(
       () => {
         dirty.current = latest.current !== snapshot;
-        onSaved(deck.name, saved);
         setSaving(dirty.current ? "saving" : "saved");
       },
       () => setSaving("failed"),
@@ -69,6 +71,7 @@ export const DeckEditor = ({ catalog, deck, owned, onSaved, onDelete }: Props) =
     latest.current = next;
     dirty.current = true;
     setCounts(next);
+    onChanged(deck.name, { name: deck.name, entries: entriesOf(next) });
     setSaving("saving");
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, saveDelay);
@@ -89,26 +92,31 @@ export const DeckEditor = ({ catalog, deck, owned, onSaved, onDelete }: Props) =
   const cards = useMemo(() => cardsIn(counts, catalog), [counts, catalog]);
   const pile = useMemo(() => pileOf(cards), [cards]);
   const short = owned === null ? 0 : sizeOf(missingOf(cards, owned));
+  const onlyOwned = owned !== null && owned.size > 0 && !everyCard;
   const found = useMemo(
-    () => (view === "add" ? catalog.cards.filter((card) => matchesFilter(card, filter) && (!onlyOwned || (owned?.get(card.cardNo) ?? 0) > 0)) : []),
-    [catalog, view, filter, onlyOwned, owned],
+    () => sortCards(catalog.cards.filter((card) => matchesFilter(card, filter) && (!onlyOwned || (owned?.get(card.cardNo) ?? 0) > 0)), sort),
+    [catalog, filter, onlyOwned, owned, sort],
   );
-  const noteFor = (card: Card): { text: string; warn: boolean } | undefined => {
-    if (owned === null) return undefined;
-    const have = owned.get(card.cardNo) ?? 0;
-    return { text: `punya ${have}`, warn: (counts.get(card.cardNo) ?? 0) > have };
+  const narrow = (patch: () => void): void => {
+    setShown(pageSize);
+    patch();
   };
-  const tile = (card: Card) => (
-    <CardCount
-      key={card.cardNo}
-      card={card}
-      quantity={counts.get(card.cardNo) ?? 0}
-      max={deckRules.maxPerName}
-      open={() => setReading(card)}
-      note={noteFor(card)}
-      onChange={(count) => change(card.cardNo, count)}
-    />
-  );
+  const tile = (card: Card, dim: boolean) => {
+    const count = counts.get(card.cardNo) ?? 0;
+    return (
+      <CardTile
+        key={card.cardNo}
+        card={card}
+        count={count}
+        dim={dim}
+        short={owned !== null && count > (owned.get(card.cardNo) ?? 0)}
+        picked={picked?.cardNo === card.cardNo}
+        onPick={() => setPicked(picked?.cardNo === card.cardNo ? null : card)}
+      />
+    );
+  };
+  const problems = problemsOf(cards);
+  const size = sizeOf(cards);
   const copy = (text: string, done: string): void => {
     navigator.clipboard.writeText(text).then(
       () => setCopied(done),
@@ -122,109 +130,130 @@ export const DeckEditor = ({ catalog, deck, owned, onSaved, onDelete }: Props) =
     const result = await saveDeck(deck.name, renamed);
     if (result === "saved") {
       dirty.current = false;
-      onSaved(deck.name, renamed);
+      onChanged(deck.name, renamed);
     }
     return result;
   };
 
   return (
-    <section class="stack">
-      <a class="back" href="#/deck">
-        Semua deck
-      </a>
-      <h1 class="title">{deck.name}</h1>
-      <div class="row between">
-        <DeckSummary cards={cards} />
-        <SaveStatus saving={saving} onRetry={flush} />
+    <div class="stack">
+      <div class="row between deckhead">
+        <h1 class="title">{deck.name}</h1>
+        <button class="btn" onClick={() => setPanel("menu")}>
+          Menu
+        </button>
       </div>
-      <div class="opts" role="group" aria-label="Bagian deck">
+      <div class="halves" role="group" aria-label="Bagian deck">
         {views.map(({ id, label }) => (
-          <button class="opt" aria-pressed={view === id} onClick={() => setView(id)}>
+          <button
+            class="opt"
+            aria-pressed={view === id}
+            onClick={() => {
+              setPicked(null);
+              setView(id);
+            }}
+          >
             {label}
           </button>
         ))}
       </div>
-      {view === "cards" &&
-        (cards.length === 0 ? (
-          <div class="stack narrow">
-            <p class="soft">Deck ini masih kosong.</p>
-            <button class="btn main" onClick={() => setView("add")}>
-              Tambah kartu
-            </button>
-          </div>
-        ) : (
-          <>
-            {short > 0 && (
-              <p class="soft">
-                Kurang {short} lembar dari koleksi lu.
-                <button class="link" onClick={() => setView("stats")}>
-                  Lihat daftarnya
-                </button>
+      {view === "build" && (
+        <div class="builder">
+          <section class="stack decktop" aria-label="Isi deck">
+            <div class="row between">
+              <p>
+                <b class="num">
+                  {size}/{deckRules.size}
+                </b>{" "}
+                kartu, rata-rata <b class="num">Lv{averageLevel(cards).toFixed(1)}</b>
               </p>
-            )}
-            <div class="grid">{cards.map(tile)}</div>
-          </>
-        ))}
-      {view === "add" && (
-        <>
-          <input
-            type="search"
-            class="search"
-            placeholder="Cari nama, nomor, trait, atau isi efek"
-            aria-label="Cari kartu"
-            value={filter.query ?? ""}
-            onInput={(event) => {
-              setShown(pageSize);
-              setFilter({ ...filter, query: event.currentTarget.value });
-            }}
-          />
-          <CardFilters
-            filter={filter}
-            series={catalog.series}
-            onChange={(patch) => {
-              setShown(pageSize);
-              setFilter({ ...filter, ...patch });
-            }}
-          >
-            {owned !== null && (
-              <div class="opts">
-                <span class="lab">Tampil</span>
-                <button class="opt" aria-pressed={!onlyOwned} onClick={() => setOnlyOwned(false)}>
-                  Semua kartu
+              <SaveStatus saving={saving} onRetry={flush} />
+            </div>
+            <p class={`status ${problems.length === 0 ? "ok" : "bad"}`}>
+              {problems.length === 0 ? "Deck sah" : problems.join(". ")}
+              {short > 0 && (
+                <button class="link" onClick={() => setView("stats")}>
+                  Kurang {short} lembar dari koleksi
                 </button>
-                <button class="opt" aria-pressed={onlyOwned} onClick={() => setOnlyOwned(true)}>
-                  Yang gua punya
-                </button>
-              </div>
+              )}
+            </p>
+            <div class="grid dense">
+              {cards.map((card) => tile(card, false))}
+              {size < deckRules.size && <p class="tile gap">+{deckRules.size - size}</p>}
+            </div>
+          </section>
+          <section class="stack" aria-label="Tambah kartu">
+            <div class="row between">
+              <h2>{onlyOwned ? "Koleksi lu" : "Semua kartu"}</h2>
+              <SortPicker sort={sort} onChange={(next) => narrow(() => setSort(next))} />
+            </div>
+            <input
+              type="search"
+              class="search"
+              placeholder="Cari nama, nomor, atau isi efek"
+              aria-label="Cari kartu"
+              value={filter.query ?? ""}
+              onInput={(event) => narrow(() => setFilter({ ...filter, query: event.currentTarget.value }))}
+            />
+            <details>
+              <summary>{isFiltered({ ...filter, query: undefined }) ? "Filter nyala" : "Filter"}</summary>
+              <CardFilters filter={filter} series={catalog.series} onChange={(patch) => narrow(() => setFilter({ ...filter, ...patch }))}>
+                {owned !== null && owned.size > 0 && (
+                  <div class="opts">
+                    <span class="lab">Tampil</span>
+                    <button class="opt" aria-pressed={onlyOwned} onClick={() => narrow(() => setEveryCard(false))}>
+                      Yang gua punya
+                    </button>
+                    <button class="opt" aria-pressed={!onlyOwned} onClick={() => narrow(() => setEveryCard(true))}>
+                      Semua kartu
+                    </button>
+                  </div>
+                )}
+              </CardFilters>
+            </details>
+            {found.length === 0 ? <p class="empty">Nggak ada kartu yang cocok.</p> : <div class="grid dense">{found.slice(0, shown).map((card) => tile(card, owned !== null && !owned.has(card.cardNo)))}</div>}
+            {found.length > shown && (
+              <button class="btn wide" onClick={() => setShown(shown + pageSize)}>
+                Lihat {Math.min(pageSize, found.length - shown)} kartu lagi
+              </button>
             )}
-          </CardFilters>
-          {found.length === 0 ? <p class="empty">Nggak ada kartu yang cocok.</p> : <div class="grid">{found.slice(0, shown).map(tile)}</div>}
-          {found.length > shown && (
-            <button class="btn wide" onClick={() => setShown(shown + pageSize)}>
-              Lihat {Math.min(pageSize, found.length - shown)} kartu lagi
-            </button>
-          )}
-        </>
+          </section>
+        </div>
       )}
       {view === "stats" && <DeckStats cards={cards} owned={owned} />}
       {view === "hand" && <DeckHand pile={pile} />}
-      <div class="row end">
-        <button class="btn" onClick={() => copy(`${location.origin}/#/deck-bagi/${encodeDeck(current)}`, "Link tersalin")}>
-          Salin link bagi
-        </button>
-        <button class="btn" onClick={() => copy(deckAsText(current), "Daftar tersalin")}>
-          Salin daftar kartu
-        </button>
-        <button class="btn" onClick={() => setPanel("rename")}>
-          Ganti nama
-        </button>
-        <button class="btn" onClick={() => setPanel("delete")}>
-          Hapus deck
-        </button>
-        <span class="soft" role="status">
-          {copied}
-        </span>
-      </div>
+      {picked && view === "build" && (
+        <CardTray
+          card={picked}
+          count={counts.get(picked.cardNo) ?? 0}
+          max={deckRules.maxPerName}
+          note={`Deck ${size}/${deckRules.size}${owned === null ? "" : `, lu punya ${owned.get(picked.cardNo) ?? 0}`}`}
+          onChange={(count) => change(picked.cardNo, count)}
+          onRead={() => setReading(picked)}
+          onClose={() => setPicked(null)}
+        />
+      )}
+      {panel === "menu" && (
+        <Dialog title={deck.name} onClose={() => setPanel((shownPanel) => (shownPanel === "menu" ? null : shownPanel))}>
+          <div class="menu">
+            <button class="btn" onClick={() => copy(`${location.origin}/#/deck-bagi/${encodeDeck(current)}`, "Link tersalin")}>
+              Salin link bagi
+            </button>
+            <button class="btn" onClick={() => copy(deckAsText(current), "Daftar tersalin")}>
+              Salin daftar kartu
+            </button>
+            <button class="btn" onClick={() => setPanel("rename")}>
+              Ganti nama
+            </button>
+            <button class="btn" onClick={() => (setCopied(""), setPanel("delete"))}>
+              Hapus deck
+            </button>
+          </div>
+          <p class="soft" role="status">
+            {copied}
+          </p>
+        </Dialog>
+      )}
       {reading && <CardSheet card={reading} onClose={() => setReading(null)} />}
       {panel === "rename" && (
         <DeckForm catalog={catalog} title="Ganti nama" action="Simpan nama" startName={deck.name} withList={false} onSubmit={(name) => rename(name)} onClose={() => setPanel(null)} />
@@ -244,8 +273,11 @@ export const DeckEditor = ({ catalog, deck, owned, onSaved, onDelete }: Props) =
           >
             Hapus deck
           </button>
+          <p class="bad" role="status">
+            {copied}
+          </p>
         </Dialog>
       )}
-    </section>
+    </div>
   );
 };
