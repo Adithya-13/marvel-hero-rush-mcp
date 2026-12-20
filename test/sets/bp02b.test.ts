@@ -800,6 +800,113 @@ describe("attached cards", () => {
   });
 });
 
+describe("edges of the printed text", () => {
+  const sneak = (hand: string[], field: Placed[]): Session => {
+    const s = scene({ hand: ["BP02-061"], void: repeat(FILLER, 6) }, { hand, field });
+    callIn(s, "BP02-061", "FRONT");
+    take(s, "pakai");
+    take(s, "pakai");
+    return s;
+  };
+  it("BP02-053 can go onto a character in BASE", () => {
+    const s = scene({ hand: ["BP02-053"], field: [{ no: FALCON, place: "BASE" }], retreat: [FILLER] }, {});
+    take(s, "efek", "BP02-053");
+    expect([lv(s, 0, FALCON), pow(s, 0, FALCON)]).toEqual([4, 4500]);
+  });
+  it.each(["BP02-055", "BP02-084"])("%s does nothing when placed by an effect instead of called", (no) => {
+    const s = scene({ hand: [no], field: [{ no: "BP02-072", place: "BASE" }], retreat: ["BP02-057"] }, { field: [{ no: IRON_MAN, place: "FRONT" }, ...covered(1)] });
+    take(s, "efek", "BP02-072");
+    take(s, "pakai");
+    take(s, "FRONT");
+    expect(onField(s, 0, no)).toBe(true);
+    quiet(s);
+    expect([side(s, 0).hand.length, down(s, 1)]).toEqual([0, 1]);
+  });
+  it.each([["BP02-058", false], [THOR, true]])("%s in WING can be hit by an R2 enemy on FRONT: %s", (no, hit) => {
+    const s = attacking({ field: [{ no: FALCON, place: "FRONT" }] }, { field: [{ no, place: "WING_L" }] });
+    expect(reach(s, 0, FALCON)).toBe(2);
+    expect(offered(s, "serang", FALCON, "WING_L") !== undefined).toBe(hit);
+  });
+  it("BP02-059 also answers an attack on a Weakness", () => {
+    const s = attacking({ field: [{ no: HAWKEYE, place: "FRONT" }, MORE] }, { field: [{ no: "BP02-059", place: "BACK" }], retreat: repeat(FILLER, 3) });
+    take(s, "serang", HAWKEYE, "WING_L");
+    expect([reach(s, 0, HAWKEYE), side(s, 1).void.length]).toEqual([1, 3]);
+  });
+  it.each([
+    ["BP02-063", [], [{ no: "BP02-079", place: "FRONT" }, { no: "BP02-063", place: "BASE" }], "BP02-079"],
+    ["BP02-073", ["BP02-073"], [{ no: "BP02-088", place: "FRONT" }], "BP02-088"],
+    ["PB02-003", ["PB02-003"], [{ no: "PB02-006", place: "FRONT" }], "PB02-006"],
+  ] as [string, string[], Placed[], string][])("%s answers a retreat by the opponent's effect", (no, hand, field, fallen) => {
+    const s = sneak(hand, field);
+    if (decision(s)?.kind === "target") take(s, "u", fallen);
+    expect(prompts(s, no)).toBe(true);
+    expect(decision(s)?.side).toBe(1);
+  });
+  it.each([["BP02-073", "BP02-088"], ["PB02-003", "PB02-006"]])("%s ignores a fall from BASE", (no, fallen) => {
+    quiet(sneak([no], [{ no: fallen, place: "BASE" }]));
+  });
+  it("BP02-064 counts a partner attached on BATTLE and never offers a set card or Lv5+", () => {
+    const s = scene({ hand: ["BP02-064"], field: [{ no: "BP01-074", place: "FRONT", attached: ["BP01-072"] }, ...covered(4)] }, { field: [{ no: CAP4, place: "BASE" }, { no: FALCON, place: "BACK" }, { no: IRON_MAN, place: "FRONT" }, ...covered(1)] });
+    callIn(s, "BP02-064", "BACK", ["BP01-074"]);
+    take(s, "pakai");
+    expect(options(s)).toHaveLength(2);
+    take(s, "u", FALCON);
+    expect(numbers(side(s, 1).void)).toEqual([FALCON]);
+  });
+  it("BP02-070 answers its own entry", () => {
+    const s = scene({ hand: ["BP02-070"], retreat: [CAP6] }, {});
+    callIn(s, "BP02-070", "FRONT");
+    expect(prompts(s, "BP02-070")).toBe(true);
+  });
+  it("BP02-074 ignores an enemy The Cabal character that enters VOID", () => {
+    const s = scene({ hand: ["PB02-009"], field: [{ no: "BP02-074", place: "WING_L" }, ...covered(6)] }, { field: [{ no: IRON_MAN, place: "FRONT" }], retreat: ["PB02-014"] });
+    callIn(s, "PB02-009", "FRONT", ["BP02-074"]);
+    take(s, "pakai");
+    expect(numbers(side(s, 1).void)).toEqual(["PB02-014"]);
+    quiet(s);
+  });
+  it("BP02-085 also comes back after both characters lose", () => {
+    const s = attacking({ field: [{ no: "BP02-085", place: "FRONT" }, ...covered(1)] }, { field: [{ no: "BP02-075", place: "FRONT" }] });
+    take(s, "serang", "BP02-085", "FRONT");
+    expect(prompts(s, "BP02-085")).toBe(true);
+  });
+  it("BP02-088 works once per turn and may be declined", () => {
+    const s = attacking({ field: [{ no: "BP02-088", place: "FRONT" }, MORE], retreat: repeat(FILLER, 3) }, { field: [{ no: IRON_MAN, place: "BACK" }] });
+    unitOf(s, 0, "BP02-088").extraAttacks = 1;
+    take(s, "serang", "BP02-088", "FRONT");
+    take(s, "pakai");
+    take(s, "serang", "BP02-088", "FRONT");
+    expect(prompts(s, "BP02-088")).toBe(false);
+    expect(side(s, 0).void).toHaveLength(1);
+  });
+  it("BP02-099 may leave the Lv3 in VOID", () => {
+    const s = scene({ hand: ["BP02-099"], void: [FALCON] }, {});
+    take(s, "efek", "BP02-099");
+    take(s, "cukup");
+    expect([side(s, 0).hand.length, side(s, 0).void.length]).toEqual([0, 1]);
+  });
+  it("PB02-002 takes the character only, its attached card goes to RETREAT", () => {
+    const s = scene({ hand: ["PB02-002"] }, { field: [{ no: FALCON, place: "BACK", attached: ["PB02-006"] }], points: 1 });
+    callIn(s, "PB02-002", "FRONT");
+    take(s, "pakai");
+    expect(numbers(unitOf(s, 0, "PB02-002").attached)).toEqual([FALCON]);
+    expect(numbers(side(s, 1).retreat)).toEqual(["PB02-006"]);
+  });
+  it("PB02-013 loses the borrowed effect after the turn", () => {
+    const s = scene({ field: [{ no: "PB02-013", place: "FRONT" }], retreat: ["PB02-016"] }, {});
+    take(s, "efek", "PB02-013");
+    expect(unitOf(s, 0, "PB02-013").flags.map((f) => f.name)).toContain("as:PB02-016");
+    passTurn(s);
+    expect(unitOf(s, 0, "PB02-013").flags).toEqual([]);
+  });
+  it("PB02-020 offers only its own side's BATTLE, itself included", () => {
+    const s = scene({ hand: ["PB02-020"], field: [{ no: FALCON, place: "BACK" }, { no: HULK, place: "BASE" }] }, { field: [{ no: IRON_MAN, place: "FRONT" }] });
+    callIn(s, "PB02-020", "FRONT");
+    expect(options(s)).toHaveLength(2);
+    expect([offered(s, "u", "PB02-020"), offered(s, "u", FALCON)].every(Boolean)).toBe(true);
+  });
+});
+
 describe("UNIQUE", () => {
   it.each(["BP02-054", "BP02-056", "BP02-057", "BP02-059", "BP02-061", "BP02-063", "BP02-067", "BP02-070", "BP02-072", "BP02-074", "BP02-075", "BP02-089", "BP02-097", "PB02-001", "PB02-002", "PB02-003", "PB02-007", "PB02-011", "PB02-017"])("%s is UNIQUE", (no) => {
     expect(BP02B.get(no)?.keywords).toContain("UNIQUE");

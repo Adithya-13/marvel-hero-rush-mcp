@@ -889,7 +889,7 @@ export const SP01B: ReadonlyMap<string, Script> = new Map<string, Script>([
       {
         zone: "FIELD",
         on: "void",
-        optional: "Karakter Web lu masuk VOID. Pindahin Silk ke VOID buat naruh karakter itu ke BATTLE?",
+        optional: (g, _s, ev) => `${ev.type === "void" ? short(g, ev.card) : "Karakter Web lu"} masuk VOID. Pindahin Silk ke VOID buat naruh karakter itu ke BATTLE?`,
         hint: (g, _s, ev) => worthIt(ev.type === "void" && def(g, ev.card).power > 1000),
         when: (g, s, ev) => ev.type === "void" && ev.side === s.side && ev.card.uid !== s.card.uid && traitHas(g, ev.card, "Web"),
         can: (g, s, ev) => {

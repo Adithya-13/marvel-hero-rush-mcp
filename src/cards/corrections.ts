@@ -53,16 +53,27 @@ const indonesianCorrections: Record<string, Correction> = {
       "[BLOCK]\n[AUTO BATTLE] Selama giliran Anda, jika jumlah kartu di tangan Anda adalah 5 atau kurang, kartu ini mendapat R +X. X adalah jumlah kartu di tangan Anda.\n[AUTO BATTLE] Selama giliran lawan, jika jumlah kartu di tangan Anda adalah 5 atau kurang, kartu ini mendapat Power +X000. X adalah jumlah kartu di tangan Anda.",
   },
   "BP02-098": { power: 2500 },
+  "SP01-054": { name: "[Spider-Archenemy] Lasher" },
+  "SP01-081": { name: "[Spider-Archenemy] Mr. Negative" },
 };
 
-export const correctIndonesian = (card: Card): Card => {
-  const correction = indonesianCorrections[card.cardNo];
+const englishCorrections: Record<string, Correction> = {
+  "SP01-065": {
+    effect:
+      "UNIQUE\nTRIG【FIELD】:When you attach this card to a character on the field, you move 1 of your characters with 【Web】 in their features from RETREAT or VOID back to your HAND.\nACTI【HAND】:If you have any Weaknesses, you prune 5 of your characters with 【Web】 in their features in RETREAT. If you do, you place this card from HAND onto your BATTLE and retreat 1 of your opponent's characters on the field.",
+  },
+};
+
+const correctionsByLanguage = { en: englishCorrections, id: indonesianCorrections } as const;
+
+export const correctCard = (card: Card, language: "en" | "id"): Card => {
+  const correction = correctionsByLanguage[language][card.cardNo];
   if (!correction) return card;
   return {
     ...card,
     power: correction.power ?? card.power,
     range: correction.range ?? card.range,
-    name: correction.name ? { ...card.name, id: correction.name } : card.name,
-    effect: correction.effect ? { ...card.effect, id: correction.effect } : card.effect,
+    name: correction.name ? { ...card.name, [language]: correction.name } : card.name,
+    effect: correction.effect ? { ...card.effect, [language]: correction.effect } : card.effect,
   };
 };

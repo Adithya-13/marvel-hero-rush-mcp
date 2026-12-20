@@ -161,6 +161,13 @@ describe("BP02 red", () => {
     expect(grave(s, 1)).toEqual(["BP02-028"]);
   });
 
+  it("BP02-008 compares the Lv the target has in BASE, without a BACK penalty", () => {
+    const s = scene({ field: [at("BP02-008", "FRONT"), at("BP02-010", "WING_L")] }, { field: [at("BP02-028", "BACK")] });
+    expect(lv(s, 1, "BP02-028")).toBe(0);
+    act(s, "BP02-008");
+    expect([unitOf(s, 1, "BP02-028").place, hidden(s, 1), lv(s, 1, "BP02-028")]).toEqual(["BASE", 0, 3]);
+  });
+
   it("BP02-009 attaches itself and weakens an enemy", () => {
     const s = scene({ field: [at("BP02-009", "WING_L"), at("SD03-008", "FRONT")] }, { field: [at("SD03-012", "FRONT")] });
     act(s, "BP02-009");
@@ -170,6 +177,20 @@ describe("BP02 red", () => {
   });
   it("BP02-009 needs a Captain America or Thunderbolts on BATTLE", () => {
     expect(can({ field: [at("BP02-009", "WING_L"), at("SD03-008", "BASE"), at("SD03-013", "FRONT")] }, {}, "BP02-009")).toBe(false);
+  });
+
+  it("BP02-009 moves from its host to another one for the second use", () => {
+    const s = scene({ field: [at("BP02-009", "WING_L"), at("SD03-008", "FRONT"), at("BP02-038", "BACK")] }, { field: [at("SD03-012", "FRONT")] });
+    act(s, "BP02-009");
+    take(s, "u", "SD03-008");
+    act(s, "BP02-009");
+    expect([under(s, 0, "SD03-008"), under(s, 0, "BP02-038"), pow(s, 1, "SD03-012")]).toEqual([[], ["BP02-009"], 3500]);
+    expect(offered(s, "efek", "BP02-009")).toBeUndefined();
+  });
+  it("BP02-009 does nothing when it cannot move", () => {
+    const foe: SideSpec = { field: [at("PB02-007", "FRONT"), at("BP02-045", "WING_L")] };
+    expect(can({ field: [at("BP02-009", "BACK"), at("SD03-008", "FRONT")] }, foe, "BP02-009")).toBe(false);
+    expect(can({ field: [at("BP02-009", "WING_L"), at("SD03-008", "FRONT")] }, foe, "BP02-009")).toBe(true);
   });
 
   it("BP02-010 changes only an enemy Human on BACK", () => {
@@ -286,6 +307,12 @@ describe("BP02 yellow", () => {
     act(s, "BP02-017");
     take(s, "BACK");
     expect([onField(s, 0, "BP02-007"), grave(s, 0), under(s, 0, "SD03-012"), held(s, 0)]).toEqual([true, ["LP01-031"], [], ["BP02-006"]]);
+  });
+  it("BP02-017 uses the Lv the placed card has on the field", () => {
+    const s = scene({ hand: ["LP01-031"], field: [at("BP02-017", "FRONT"), at("BP02-014", "BASE")] }, { field: [at("LP01-070", "BASE")] });
+    act(s, "BP02-017");
+    take(s, "BACK");
+    expect([grave(s, 0), onField(s, 0, "BP02-014")]).toEqual([["LP01-031"], true]);
   });
   it("BP02-017 cannot place a Machine above X or another trait", () => {
     expect(can({ hand: ["LP01-031", "BP02-014"], field: [at("BP02-017", "FRONT")] }, {}, "BP02-017")).toBe(false);
@@ -729,6 +756,12 @@ describe("BP02 orange", () => {
     call(s, "BP02-049", "FRONT");
     take(s, "pakai");
     expect([unitOf(s, 0, "LP01-012").place, grave(s, 0)]).toEqual(["FRONT", ["BP02-049", "LP01-030", "SD06-016", "SD06-016"]]);
+  });
+  it("BP02-049 can be swapped with RETREAT even when it cannot move", () => {
+    const s = scene({ hand: ["BP02-049", "SD06-016", "SD06-016"], retreat: ["LP01-012"] }, { field: [at("PB02-007", "FRONT"), at("BP02-045", "WING_L")] });
+    call(s, "BP02-049", "BACK");
+    take(s, "pakai");
+    expect([unitOf(s, 0, "LP01-012").place, grave(s, 0)]).toEqual(["BACK", ["BP02-049", "SD06-016", "SD06-016"]]);
   });
   it("BP02-049 needs 2 cards in HAND", () => {
     const s = scene({ hand: ["BP02-049", FILLER], retreat: ["LP01-012"] }, {});

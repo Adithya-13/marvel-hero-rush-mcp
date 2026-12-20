@@ -59,7 +59,7 @@ export type CostLock = { zone: Zone; locks: (g: Game, s: Source, unit: Unit) => 
 export type Trigger = {
   zone: Zone;
   on: GameEvent["type"] | readonly GameEvent["type"][];
-  optional?: string;
+  optional?: string | ((g: Game, s: Source, ev: GameEvent) => string);
   hint?: (g: Game, s: Source, ev: GameEvent) => number;
   once?: boolean;
   lasting?: boolean;
@@ -224,6 +224,7 @@ export const handKeyword = (g: Game, card: Card, word: Keyword): boolean =>
 export const shielded = (_g: Game, unit: Unit, by: Side, sourceLevel: number): boolean =>
   by !== unit.side &&
   !unit.faceDown &&
+  !hasFlag(unit, "silentAttached") &&
   unit.attached.some((card) => script(card.no).shieldsHost) &&
   unit.attached.length === sourceLevel;
 
@@ -644,10 +645,10 @@ export const swapHost = (g: Game, unit: Unit, card: Card): boolean => {
 };
 
 export const canAttach = (g: Game, card: Card, host: Unit): boolean => !host.faceDown && host.card.uid !== card.uid && uniqueAllows(g, host.side, card, [card]);
-const announceAttach = (g: Game, card: Card, host: Unit, from: Origin): void => {
+const announceAttach = (g: Game, card: Card, host: Unit, from: Origin, fromPlace?: Place): void => {
   say(g, card.owner, "effect", `${short(g, card)} dipasang ke ${unitName(g, host)}`, { cards: [card.no], act: "dipasang ke", to: [host.card.no] });
   if (from !== "FIELD") emit(g, { type: "enter", uid: card.uid, side: host.side, place: host.place, byCall: false, attached: true, from, host: host.card.uid, ...actingUid(g) });
-  emit(g, { type: "attached", uid: card.uid, card, side: host.side, host: host.card.uid, from, by: runtime.acting.get(g)?.side ?? card.owner });
+  emit(g, { type: "attached", uid: card.uid, card, side: host.side, host: host.card.uid, from, by: runtime.acting.get(g)?.side ?? card.owner, ...(fromPlace ? { fromPlace } : {}) });
 };
 export const attach = (g: Game, card: Card, host: Unit, from: Origin = "HAND"): void => {
   host.attached.push(card);
@@ -659,14 +660,14 @@ export const attachUnit = (g: Game, unit: Unit, host: Unit): boolean => {
   const p = player(g, unit.side);
   p.units = p.units.filter((u) => u !== unit);
   host.attached.push(unit.card);
-  announceAttach(g, unit.card, host, "FIELD");
+  announceAttach(g, unit.card, host, "FIELD", unit.place);
   dropAttached(g, unit, "effect", runtime.acting.get(g)?.side ?? unit.side);
   return true;
 };
 export const reattach = (g: Game, card: Card, from: Unit, host: Unit): void => {
   from.attached = from.attached.filter((c) => c.uid !== card.uid);
   host.attached.push(card);
-  announceAttach(g, card, host, "FIELD");
+  announceAttach(g, card, host, "FIELD", from.place);
 };
 export const removeAttached = (g: Game, host: Unit, card: Card, to: Dest, by: Side): void => {
   host.attached = host.attached.filter((c) => c.uid !== card.uid);
@@ -678,26 +679,31 @@ export const removeAttached = (g: Game, host: Unit, card: Card, to: Dest, by: Si
   if (to === "VOID") emit(g, { type: "void", card, side: card.owner, from: "FIELD", by, ...actingUid(g) });
   if (to === "DECK") emit(g, { type: "toDeck", card, side: card.owner, end: "bottom", from: "FIELD", by });
 };
-export const detach = (g: Game, host: Unit, card: Card, place: Place): Unit => {
+export const detach = (g: Game, host: Unit, card: Card, place: Place, side: Side = host.side): Unit => {
   host.attached = host.attached.filter((c) => c.uid !== card.uid);
-  const unit: Unit = { ...makeUnit(g, host.side, card, place, false), placedTurn: 0, movedTurn: g.state.turn };
-  player(g, host.side).units.push(unit);
+  const unit: Unit = { ...makeUnit(g, side, card, place, false), placedTurn: 0 };
+  player(g, side).units.push(unit);
   say(g, host.side, "effect", `${short(g, card)} lepas dari ${unitName(g, host)} ke ${placeLabel[place]}`, { cards: [card.no], act: `lepas ke ${placeLabel[place]}` });
-  emit(g, { type: "moved", uid: card.uid, side: host.side, from: host.place, to: place, kind: "detach" });
+  const kind = side !== host.side ? "control" : isBattle(host.place) === isBattle(place) ? "detach" : "battleBase";
+  emit(g, { type: "moved", uid: card.uid, side, from: host.place, to: place, kind });
   announceBase(g, unit);
   return unit;
 };
 
 export const swapIn = (g: Game, side: Side, card: Card, unit: Unit, old: Card = unit.card): void => {
+  const under = unit.card.uid !== old.uid;
+  const lv = under ? def(g, old).level : level(g, unit);
   const from = lift(g, card);
   forget(g, old.uid);
   if (from === "DECK") intoDeck(g, old, "top");
   else ownerPile(g, old, from === "RETREAT" ? "retreat" : from === "VOID" ? "void" : "hand").push(old);
-  const under = unit.card.uid !== old.uid;
   if (under) unit.attached = unit.attached.map((c) => (c.uid === old.uid ? card : c));
   else Object.assign(unit, { card, placedTurn: g.state.turn });
   say(g, side, "effect", `${short(g, card)} tukar tempat dengan ${short(g, old)}`, { cards: [card.no], act: "gantiin", to: [old.no] });
   emit(g, { type: "enter", uid: card.uid, side, place: unit.place, byCall: false, attached: under, from, ...(under ? { host: unit.card.uid } : {}), ...actingUid(g) });
+  if (from !== "RETREAT") return;
+  if (under) emit(g, { type: "unattached", card: old, side: unit.side, to: "RETREAT", by: side, host: unit.card.uid, ...actingUid(g) });
+  else emit(g, { type: "retreated", card: old, side: unit.side, from: unit.place, reason: "effect", by: side, level: lv, ...actingUid(g) });
 };
 export const swapFromHand = swapIn;
 
@@ -828,13 +834,22 @@ export function* pickUnit(g: Game, s: Source, prompt: string, units: Unit[], hin
   return legal.find((u) => `u${u.card.uid}` === id) ?? null;
 }
 
+const originOf = (g: Game, card: Card): Origin => {
+  const has = (cards: Card[]): boolean => cards.some((c) => c.uid === card.uid);
+  const p = player(g, card.owner);
+  return has(p.retreat) ? "RETREAT" : has(p.void) ? "VOID" : has(p.hand) ? "HAND" : has(p.deck) ? "DECK" : "FIELD";
+};
 export function* pickCard(g: Game, s: { side: Side; card?: Card }, prompt: string, cards: Card[], hint: (c: Card) => number, kind: DecisionKind = "target", skip?: string): Steps<Card | null> {
   if (cards.length === 0) return null;
   const seen = new Set<string>();
-  const distinct = cards.filter((c) => !seen.has(c.no) && seen.add(c.no));
+  const distinct = cards.filter((c) => {
+    const key = `${c.no}:${originOf(g, c)}`;
+    return !seen.has(key) && seen.add(key);
+  });
   const options = distinct.map((c): Option => {
     const d = def(g, c);
-    return { id: `c${c.uid}`, label: `${short(g, c)} (Lv${d.level}, Power ${d.power}, R${d.range})`, hint: hint(c), uids: [c.uid] };
+    const twin = distinct.some((other) => other !== c && other.no === c.no);
+    return { id: `c${c.uid}`, label: `${short(g, c)}${twin ? ` di ${pileName[originOf(g, c)]}` : ""} (Lv${d.level}, Power ${d.power}, R${d.range})`, hint: hint(c), uids: [c.uid] };
   });
   if (skip) options.push({ id: "cukup", label: skip, hint: -9 });
   const id = yield* ask(g, s.side, kind, prompt, options, s.card ? { source: s.card.no } : {});
@@ -889,7 +904,8 @@ function* resolve(g: Game, item: Pending): Steps {
     return;
   }
   if (trigger.optional) {
-    const answer = yield* ask(g, source.side, "optional", `${short(g, source.card)}: ${trigger.optional}`, [
+    const question = typeof trigger.optional === "string" ? trigger.optional : trigger.optional(g, source, event);
+    const answer = yield* ask(g, source.side, "optional", `${short(g, source.card)}: ${question}`, [
       { id: "pakai", label: "Pakai", hint: trigger.hint?.(g, source, event) ?? 1 },
       { id: "lewat", label: "Lewat", hint: 0 },
     ], { source: source.card.no });
@@ -900,6 +916,14 @@ function* resolve(g: Game, item: Pending): Steps {
   yield* acting(g, source, trigger.run(g, source, event));
 }
 
+const foeInEvent = ({ source, index, event }: Pending): number | null =>
+  scriptOf(source).triggers?.[index]?.once && "uid" in event && event.side !== source.side ? event.uid : null;
+const orderLabel = (g: Game, item: Pending): string => {
+  const foe = foeInEvent(item);
+  const unit = foe === null ? undefined : findUnit(g, foe);
+  return unit ? `${short(g, item.source.card)} ke ${unitName(g, unit)}` : short(g, item.source.card);
+};
+
 function* drain(g: Game, group: Pending[]): Steps {
   while (group.length > 0) {
     const turnSide = g.state.active;
@@ -909,10 +933,10 @@ function* drain(g: Game, group: Pending[]): Steps {
       const t = scriptOf(p.source).triggers?.[p.index];
       return t && (t.lasting || stillThere(g, p.source)) && (!t.can || t.can(g, p.source, p.event));
     });
-    const names = new Set(usable.map((p) => `${p.source.card.no}:${effectKey(p.source, p.index)}`));
+    const names = new Set(usable.map((p) => `${p.source.card.no}:${effectKey(p.source, p.index)}:${foeInEvent(p) ?? ""}`));
     let chosen = usable[0] ?? mine[0];
     if (names.size > 1) {
-      const options = usable.map((p, i): Option => ({ id: `t${i}`, label: short(g, p.source.card), hint: 0, uids: [p.source.card.uid] }));
+      const options = usable.map((p, i): Option => ({ id: `t${i}`, label: orderLabel(g, p), hint: 0, uids: [p.source.card.uid] }));
       const id = yield* ask(g, side, "order", "Efek mana yang jalan duluan?", options);
       chosen = usable[Number(id.slice(1))] ?? chosen;
     }

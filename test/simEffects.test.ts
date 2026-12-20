@@ -722,3 +722,68 @@ describe("the first half of an effect is legal without a target for the second h
     expect(prompts(s, "BP02-082")).toBe(true);
   });
 });
+
+describe("effects follow the real target and respect a character that cannot move", () => {
+  const grantAir = (attacker: Placed[]): Session => {
+    const s = scene(
+      { hand: ["SD03-012"], field: [...attacker, { no: "SD04-005", place: "WING_L" }, ...covered(1)], retreat: ["SD03-013"] },
+      { field: [{ no: "SD03-012", place: "FRONT" }] },
+    );
+    take(s, "panggil", "SD03-012");
+    if (decision(s)?.kind === "sacrifice") take(s, "", "SD04-005");
+    take(s, "BASE");
+    if (decision(s)?.kind === "target") take(s, "", attacker[0]?.no);
+    take(s, "selesai");
+    take(s, "tetap");
+    return s;
+  };
+
+  it("PB02-012 does not cut the character above a weakness it attacks with AIR STRIKE", () => {
+    const s = grantAir([{ no: "PB02-012", place: "FRONT" }]);
+    const acts: string[] = [];
+    s.game.log = (entry) => void acts.push(entry.act ?? "");
+    take(s, "serang", "PB02-012", "FRONT:air");
+    take(s, "pakai");
+    take(s, "", "SD03-013");
+    expect(acts).toContain("RETREAT → VOID");
+    expect(acts).not.toContain("Power -2000");
+    expect(side(s, 0).points).toBe(1);
+  });
+
+  it("BP02-082 does not trigger when its host attacks a weakness with AIR STRIKE", () => {
+    const s = grantAir([{ no: "BP02-032", place: "FRONT", attached: ["BP02-082"] }, { no: "BP02-093", place: "BACK" }]);
+    take(s, "serang", "BP02-032", "FRONT:air");
+    expect(prompts(s, "BP02-082")).toBe(false);
+    expect(side(s, 0).points).toBe(1);
+  });
+
+  it("SD03-002 does not cover a WING that cannot move to BASE", () => {
+    const s = scene({ hand: ["SD03-002"] }, { field: [{ no: "PB02-007", place: "WING_L" }, ...covered(4)] });
+    take(s, "panggil", "SD03-002");
+    take(s, "FRONT");
+    expect(unitOf(s, 1, "PB02-007")).toMatchObject({ place: "WING_L", faceDown: false });
+  });
+
+  it("BP02-076 cannot swap with a Doombot that cannot move", () => {
+    const foe: Placed[] = [{ no: "PB02-007", place: "FRONT" }, { no: "PB02-008", place: "BACK" }];
+    const swap = (place: Place) => offered(scene({ hand: ["BP02-076"], field: [{ no: "BP02-092", place }] }, { field: foe }), "efek", "BP02-076");
+    expect(swap("WING_L")).toBeDefined();
+    expect(swap("BACK")).toBeUndefined();
+  });
+
+  it("BP02-077 returning Doombots to the bottom of the deck triggers BP01-073", () => {
+    const s = scene({ field: [{ no: "BP02-077", place: "BASE" }, { no: "BP01-073", place: "BASE" }, { no: "BP02-092", place: "WING_L" }] }, {});
+    const texts: string[] = [];
+    s.game.log = (entry) => void texts.push(entry.text);
+    passTurn(s);
+    expect(numbers(side(s, 0).deck.slice(-1))).toEqual(["BP02-092"]);
+    expect(texts.some((text) => text.includes("Efek Human Torch"))).toBe(true);
+  });
+
+  it("BP01-090 may be pruned to skip the Battle Phase with no enemy in BATTLE", () => {
+    const s = scene({ hand: ["BP01-090"] }, {});
+    take(s, "efek", "BP01-090");
+    expect(numbers(side(s, 0).void)).toEqual(["BP01-090"]);
+    expect(s.game.state.skipBattle).toBe(true);
+  });
+});

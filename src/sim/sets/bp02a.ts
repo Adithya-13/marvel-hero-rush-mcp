@@ -39,6 +39,7 @@ import {
   retreatUnit,
   say,
   script,
+  settle,
   short,
   sourceLv,
   swapIn,
@@ -173,7 +174,7 @@ const actors = (g: Game, s: Source): Unit[] =>
     return keyword(g, u, "BLOCK") || sources.some((no) => script(no).actions?.some((a) => a.times !== undefined));
   });
 const agentHosts = (g: Game, s: Source): Unit[] =>
-  myBattle(g, s).filter((u) => (unitName(g, u, "Captain America") || unitTrait(g, u, "Thunderbolts")) && canAttach(g, s.card, u));
+  !s.attached && s.unit && hasFlag(s.unit, "noMove") ? [] : myBattle(g, s).filter((u) => u !== s.unit && (unitName(g, u, "Captain America") || unitTrait(g, u, "Thunderbolts")) && canAttach(g, s.card, u));
 const blockers = (g: Game, s: Source): Unit[] => foes(g, s).filter((u) => keyword(g, u, "BLOCK"));
 const hulks = (g: Game, s: Source): Card[] => grave(g, s.side, (c) => nameHas(g, c, "Hulk") && traitHas(g, c, "Human"));
 const yellowCards = (g: Game, s: Source): Held[] => holding(mine(g, s)).filter(({ card }) => def(g, card).color === "yellow");
@@ -317,7 +318,9 @@ export const BP02A: ReadonlyMap<string, Script> = new Map<string, Script>([
       *run(g, s) {
         const full = base(g, other(s.side)).length >= BASE_LIMIT;
         const unit = yield* pickUnit(g, s, `Karakter BLOCK mana yang dipindah ke BASE?${full ? " BASE-nya penuh, jadi masuk RETREAT." : ""}`, blockers(g, s), threat(g));
-        if (unit && sendToBase(g, unit, s.side) === "BASE" && level(g, unit) < sourceLv(g, s)) coverUnit(g, unit);
+        if (!unit || sendToBase(g, unit, s.side) !== "BASE") return;
+        settle(g);
+        if (still(g, unit) && level(g, unit) < sourceLv(g, s)) coverUnit(g, unit);
       },
     }],
   }],
@@ -326,13 +329,14 @@ export const BP02A: ReadonlyMap<string, Script> = new Map<string, Script>([
       zone: "BATTLE",
       label: "pasang kartu ini ke Captain America atau Thunderbolts, 1 karakter lawan Power -1000",
       times: 2,
-      can: (g, s) => !s.attached && hittable(g, s, agentHosts(g, s)).length > 0,
+      can: (g, s) => hittable(g, s, agentHosts(g, s)).length > 0,
       hint: (g, s) => (hittable(g, s, foes(g, s)).some((u) => power(g, u) <= 1000) ? 18 : -2),
       *run(g, s) {
         const to = yield* pickUnit(g, s, `Pasang ${short(g, s.card)} ke siapa?`, agentHosts(g, s), (u) => power(g, u) / 1000);
-        const unit = current(g, s);
-        if (!to || !unit) return;
-        attachUnit(g, unit, to);
+        const from = spotOf(g, s)?.unit;
+        if (!to || !from) return;
+        if (s.attached) reattach(g, s.card, from, to);
+        else if (!attachUnit(g, from, to)) return;
         yield* weaken(g, s, 1000);
       },
     }],
@@ -474,6 +478,7 @@ export const BP02A: ReadonlyMap<string, Script> = new Map<string, Script>([
       *run(g, s) {
         const placed = yield* bringOne(g, s, "Machine mana yang ditaruh ke FIELD?", compactPool(g, s), "FIELD");
         if (!placed) return;
+        settle(g);
         const yellow = yellowCards(g, s);
         const lowest = Math.min(...yellow.map((spot) => heldLevel(g, spot)));
         const spot = yield* pickHeld(g, s, "Kartu kuning mana yang masuk RETREAT?", yellow.filter((each) => heldLevel(g, each) === lowest), ({ card }) => -def(g, card).power / 1000);
@@ -1037,7 +1042,7 @@ export const BP02A: ReadonlyMap<string, Script> = new Map<string, Script>([
         const first = yield* discardOne(g, s, () => true, discardFromHand);
         const second = yield* discardOne(g, s, () => true, discardFromHand);
         const unit = current(g, s);
-        if (!first || !second || !unit || hasFlag(unit, "noMove")) return;
+        if (!first || !second || !unit) return;
         const pool = grave(g, s.side, (c) => (traitHas(g, c, "Human") || traitHas(g, c, "Mutant")) && uniqueAllows(g, s.side, c, [s.card]));
         const card = yield* pickCard(g, s, "Tukar dengan siapa di RETREAT?", pool, strongHint(g));
         if (card) swapIn(g, s.side, card, unit);

@@ -60,6 +60,11 @@ describe("buildCatalog", () => {
     expect(conflicts).toEqual([]);
   });
 
+  it("corrects known English data errors", () => {
+    const { cards } = buildCatalog([raw({ card_no: "SP01-065", effect: "wrong text" })], []);
+    expect(cards[0]?.effect.en).toContain("back to your HAND");
+  });
+
   it("drops rush point cards and reports stat conflicts", () => {
     const { cards, conflicts } = buildCatalog(
       [

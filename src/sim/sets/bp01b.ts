@@ -204,21 +204,22 @@ const baseCast = (g: Game, s: Source, count: number): Card[] => inHand(g, s.side
 const mirrored = (g: Game, s: Source, unit: Unit): Unit[] => hittable(g, s, foes(g, s)).filter((u) => level(g, u) === level(g, unit));
 const mirrorUnits = (g: Game, s: Source): Unit[] => hittable(g, s, myBattle(g, s)).filter((u) => mirrored(g, s, u).length > 0);
 const pushable = (g: Game, s: Source): Unit[] => (freeSlots(g, other(s.side)).includes("BACK") ? hittable(g, s, onFront(foes(g, s))).filter(movable) : []);
-const ownSixes = (g: Game, s: Source): Unit[] => hittable(g, s, mine(g, s)).filter((u) => level(g, u) === 6 && movable(u));
+const ownSixes = (g: Game, s: Source): Unit[] => hittable(g, s, mine(g, s)).filter((u) => level(g, u) === 6);
 const fallbacks = (g: Game, s: Source): Unit[] => (baseRoom(g, s.side) ? hittable(g, s, myBattle(g, s)).filter(movable) : []);
 const enteringLevel = (g: Game, ev: GameEvent): number => {
-  const card = enteredCard(g, ev);
-  if (!card) return 0;
-  const unit = findUnit(g, card.uid);
-  return unit ? level(g, unit) : def(g, card).level;
+  if (ev.type !== "enter" || ev.attached) return 0;
+  const unit = findUnit(g, ev.uid);
+  if (unit) return level(g, unit);
+  const gone = g.state.players.flatMap((p) => [...cardsIn(p.units), ...p.hand, ...p.retreat, ...p.void, ...p.deck]).find((c) => c.uid === ev.uid);
+  return gone ? def(g, gone).level : 0;
 };
-const mayBeHighLevel = (g: Game, s: Source, ev: GameEvent): boolean => ev.type === "enter" && ev.side !== s.side && (ev.place === "BASE" || enteringLevel(g, ev) >= 4);
+const foeEnters = (s: Source, ev: GameEvent): boolean => ev.type === "enter" && !ev.attached && ev.side !== s.side;
 
 export const BP01B: ReadonlyMap<string, Script> = new Map<string, Script>([
   ["BP01-061", {
     actions: [{
       zone: "HAND",
-      label: "masukin 2 kartu BASE ke RETREAT, lalu tukar kartu ini sama 1 karakter biru Lv4 ke atas di BATTLE",
+      label: "masukin 2 kartu BASE ke RETREAT, lalu tukar kartu ini sama 1 karakter biru Lv4 ke atas yang beda nama di BATTLE",
       counter: true,
       can: (g, s) => hittable(g, s, base(g, s.side)).length >= 2,
       hint: (g, s) => (pantherSwaps(g, s).some((u) => power(g, u) < def(g, s.card).power) ? 4 : -5),
@@ -346,7 +347,7 @@ export const BP01B: ReadonlyMap<string, Script> = new Map<string, Script>([
     triggers: [{
       zone: "HAND",
       on: "attack",
-      optional: "Slot kosong lu diserang. Buang kartu ini dari tangan ke VOID buat balikin 1 karakter RETREAT ke bawah deck dan ngurangin R 1 karakter lawan 2?",
+      optional: "Slot kosong lu diserang. Buang kartu ini dari tangan ke VOID buat balikin 1 karakter selain Invisible Woman dari RETREAT ke bawah deck dan ngurangin R 1 karakter lawan 2?",
       hint: (g, s) => {
         const attacker = clashOf(g)?.attacker;
         return worthIt(attacker !== undefined && attacker.place !== "FRONT" && targetable(g, s, attacker));
@@ -571,7 +572,7 @@ export const BP01B: ReadonlyMap<string, Script> = new Map<string, Script>([
       on: "enter",
       optional: "Buang 2 kartu dari tangan buat masukin kartu ini dan 1 karakter lawan ke VOID?",
       hint: (g, s) => worthIt(hittable(g, s, foeField(g, s)).some((u) => threat(g)(u) >= 6)),
-      when: (g, s, ev) => mayBeHighLevel(g, s, ev),
+      when: (_g, s, ev) => foeEnters(s, ev),
       can: (g, s, ev) => enteringLevel(g, ev) >= 4 && player(g, s.side).hand.length >= 2 && (me(g, s) ?? holder(g, s)) !== undefined,
       miss: (g, s) => (player(g, s.side).hand.length < 2 ? "kartu di tangan kurang dari 2" : "Lv karakternya di bawah 4"),
       *run(g, s) {

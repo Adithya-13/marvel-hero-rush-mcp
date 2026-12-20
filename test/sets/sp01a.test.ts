@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { installScripts, keyword, payable, type Script } from "../../src/sim/engine.js";
+import { grant, installScripts, keyword, payable, type Script } from "../../src/sim/engine.js";
 import type { Place } from "../../src/sim/model.js";
 import { SCRIPTS as CORE } from "../../src/sim/scripts.js";
 import { choose, type Session } from "../../src/sim/session.js";
@@ -22,6 +22,7 @@ const DESTINY = "SP01-021";
 const MAGIK = "SP01-012";
 const KNULL = "SP01-047";
 const DAREDEVIL = "SP01-048";
+const SHRINKER = "BP01-075";
 const BUSTER = "BP01-023";
 const ULTRON = "BP01-010";
 
@@ -816,5 +817,93 @@ describe("every sp01a card plays", () => {
       }
       expect(s.game.state.turn).toBeGreaterThanOrEqual(3);
     }
+  });
+});
+
+describe("SP01 audit", () => {
+  const withLowerHand = (run: () => void): void => {
+    const base = new Map([...[...cards.keys()].map((no): [string, Script] => [no, {}]), ...CORE, ...SP01A]);
+    installScripts(new Map([...base, [SHRINKER, { hand: [{ zone: "FIELD", level: () => -1 }] }]]));
+    try {
+      run();
+    } finally {
+      installScripts(base);
+    }
+  };
+  it("SP01-002 compares with the current Lv of the revealed HAND card", () => withLowerHand(() => {
+    const s = scene({ hand: [GWEN, WEB, "SP01-020"], field: webField(put("SP01-002", "FRONT"), put(SHRINKER, "BASE")) }, {});
+    attachByDestiny(s, "SP01-002");
+    take(s, "BACK");
+    expect(unitOf(s, 0, "SP01-020").place).toBe("BACK");
+  }));
+  it("SP01-010 uses the current Lv of the revealed enemy HAND card", () => withLowerHand(() => {
+    const s = scene({ field: [put("SP01-010", "FRONT")], retreat: [WEB, "SP01-020"] }, { hand: [FALCON], field: [put(SHRINKER, "BASE")] });
+    take(s, "efek", "SP01-010");
+    expect(setCards(s)).toEqual(["SP01-020"]);
+  }));
+  it("SP01-004 tells that a Daredevil prunes the entering character", () => {
+    const s = scene({ hand: [FALCON], field: covered(4) }, { hand: ["SP01-004"], field: [put(DAREDEVIL, "BASE")] });
+    call(s, FALCON, "FRONT");
+    expect(decision(s)?.prompt).toMatch(/Daredevil.*VOID/);
+  });
+  it("SP01-024 tells that it also attaches a Machine from RETREAT", () => {
+    const s = attacking({ field: [put(MACHINE, "FRONT", "SP01-024")] }, { field: [put(FILLER, "FRONT")] });
+    take(s, "serang", MACHINE, "FRONT");
+    expect(decision(s)?.prompt).toMatch(/pasang 1 Machine/);
+  });
+  it("SP01-006 works while attached, also with its host as the partner", () => {
+    const foe = { field: [put(LV6, "FRONT"), put(LV5, "WING_L")] };
+    const s = scene({ field: [put(FILLER, "FRONT", "SP01-006")] }, foe);
+    take(s, "efek", "SP01-006");
+    expect(numbers(side(s, 0).void)).toEqual([FILLER, "SP01-006"].sort());
+    expect(side(s, 0).retreat).toHaveLength(0);
+    expect(numbers(side(s, 1).void)).toEqual([LV6]);
+    const other = scene({ field: [put(FILLER, "FRONT", "SP01-006", FALCON)] }, foe);
+    take(other, "efek", "SP01-006");
+    take(other, "c", FALCON);
+    expect(onField(other, 0, FILLER)).toBe(true);
+    expect(numbers(side(other, 1).void)).toEqual([LV5]);
+  });
+  it("SP01-006 prunes a card attached to itself as the partner", () => {
+    const s = scene({ field: [put("SP01-006", "FRONT", FALCON)] }, { field: [put(LV5, "WING_L")] });
+    take(s, "efek", "SP01-006");
+    expect(numbers(side(s, 0).void)).toEqual([FALCON, "SP01-006"].sort());
+    expect(numbers(side(s, 1).void)).toEqual([LV5]);
+  });
+  it("SP01-019 works while attached on WING, with its host as the partner", () => {
+    const s = scene({ field: [put(FALCON, "WING_L", "SP01-019")] }, { field: [put(FILLER, "WING_L")] });
+    take(s, "efek", "SP01-019");
+    expect(numbers(side(s, 0).retreat)).toEqual([FALCON, "SP01-019"].sort());
+    expect(numbers(side(s, 1).retreat)).toEqual([FILLER]);
+  });
+  it("SP01-029 moves from a BASE host to another character and gives R+1", () => {
+    const s = scene({ field: [put(FILLER, "BASE", "SP01-029"), put(FALCON, "FRONT")] }, {});
+    take(s, "efek", "SP01-029");
+    expect(attachedTo(s, 0, FILLER)).toEqual([]);
+    expect(attachedTo(s, 0, FALCON)).toEqual(["SP01-029"]);
+    expect(reach(s, 0, FALCON)).toBe(3);
+    expect(offered(scene({ field: [put(FILLER, "BASE", "SP01-029")] }, {}), "efek", "SP01-029")).toBeUndefined();
+  });
+  it("SP01-029 gives no R when it cannot move, and is not offered then", () => {
+    const s = scene({ hand: [GWEN], field: [put("SP01-029", "BASE"), put(FALCON, "FRONT")] }, {});
+    grant(s.game, unitOf(s, 0, "SP01-029"), "noMove", 1);
+    take(s, "efek", "SP01-029");
+    expect(onField(s, 0, "SP01-029")).toBe(true);
+    expect(reach(s, 0, FALCON)).toBe(2);
+    const later = scene({ hand: [GWEN], field: [put("SP01-029", "BASE"), put(FALCON, "FRONT")] }, {});
+    grant(later.game, unitOf(later, 0, "SP01-029"), "noMove", 1);
+    call(later, GWEN, "WING_L");
+    expect(offered(later, "efek", "SP01-029")).toBeUndefined();
+  });
+  it("SP01-030 asks for the Web card only once when you pick by hand", () => {
+    const s = scene({ hand: [GWEN, "SP01-030"], retreat: [WEB], field: webField(put(FILLER, "FRONT")) }, {}, { freeHand: 0 });
+    call(s, GWEN, "BASE");
+    take(s, "pakai");
+    take(s, "c", "SP01-030");
+    take(s, "u", FILLER);
+    take(s, "pakai");
+    take(s, "c", WEB);
+    expect(decision(s)?.kind).toBe("action");
+    expect(side(s, 0).hand).toHaveLength(2);
   });
 });

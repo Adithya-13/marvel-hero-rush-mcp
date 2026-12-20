@@ -1,4 +1,4 @@
-import { correctIndonesian } from "./corrections.js";
+import { correctCard } from "./corrections.js";
 import type { Card, Color, Conflict, Language, RawCard } from "./schema.js";
 
 const colorByLabel: Record<string, Color> = {
@@ -102,8 +102,7 @@ export const buildCatalog = (
   const conflicts: Conflict[] = [];
 
   for (const { raw, language } of prioritized) {
-    const parsed = toCard(raw, language);
-    const card = language === "id" ? correctIndonesian(parsed) : parsed;
+    const card = correctCard(toCard(raw, language), language);
     const existing = catalog.get(card.cardNo);
     if (existing) conflicts.push(...findConflicts(existing, card));
     catalog.set(card.cardNo, existing ? mergeCards(existing, card) : card);

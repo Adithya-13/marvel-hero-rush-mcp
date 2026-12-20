@@ -17,6 +17,7 @@ import {
   findUnit,
   freeSlots,
   grant,
+  handLevel,
   hasFlag,
   hideCard,
   keyword,
@@ -30,6 +31,7 @@ import {
   power,
   pruneDeck,
   pruneFromHand,
+  pruneFromRetreat,
   pruneUnit,
   randomOf,
   range,
@@ -174,10 +176,10 @@ const hostGets = (zone: AutoEffect["zone"], changes: (g: Game, unit: Unit) => { 
   });
 const deckOver = (g: Game, s: Source, count: number): boolean => player(g, s.side).deck.length > count;
 const inCounter = (g: Game, value: number): number => (g.state.phase === "action" ? -2 : value);
-const returnsWithHost = (zone: "BATTLE" | "BASE", after?: (g: Game, s: Source, unit: Unit) => Steps): Trigger => ({
+const returnsWithHost = (zone: "BATTLE" | "BASE", prompt = `Taruh kartu ini dari RETREAT ke ${zone}?`, after?: (g: Game, s: Source, unit: Unit) => Steps): Trigger => ({
   zone: "RETREAT",
   on: "followed",
-  optional: `Taruh kartu ini dari RETREAT ke ${zone}?`,
+  optional: prompt,
   when: (_g, s, ev) => followedHost(s, ev),
   can: (g, s) => canBring(g, s.side, s.card, zone),
   *run(g, s) {
@@ -202,7 +204,7 @@ const pantherKey = (s: Source): string => `panther:${s.card.uid}`;
 const otherBattle = (g: Game, s: Source): Unit[] => hittable(g, s, myBattle(g, s)).filter((u) => u !== s.unit);
 const pantherSpots = (g: Game, s: Source): Held[] =>
   held(g, s, mine(g, s), (card, unit) => unit.card !== card && (unit !== s.unit || otherBattle(g, s).length > 0));
-const sablePartners = (g: Game, s: Source): Unit[] => onWing(hittable(g, s, myBattle(g, s))).filter((u) => u !== s.unit && range(g, u) >= 2);
+const sablePartners = (g: Game, s: Source): Unit[] => onWing(hittable(g, s, myBattle(g, s))).filter((u) => u.card.uid !== s.card.uid && range(g, u) >= 2);
 const sableTargets = (g: Game, s: Source): Unit[] => foes(g, s).filter((u) => level(g, u) <= 5 && u.place !== "FRONT");
 const coverTargets = (g: Game, s: Source): Unit[] => {
   const unit = own(s);
@@ -211,7 +213,15 @@ const coverTargets = (g: Game, s: Source): Unit[] => {
 const attachable = (g: Game, cards: Card[], hosts: Unit[]): Card[] => cards.filter((card) => hosts.some((unit) => canAttach(g, card, unit)));
 const everyone = (g: Game, s: Source): Unit[] => hittable(g, s, [...mine(g, s), ...foeField(g, s)]);
 const webInHand = (g: Game, s: Source): Card[] => attachable(g, inHand(g, s.side, trait(g, "Web")), everyone(g, s));
-const mechHosts = (g: Game, s: Source): Unit[] => hittable(g, s, mine(g, s)).filter((u) => canAttach(g, s.card, u));
+const mechHosts = (g: Game, s: Source): Unit[] =>
+  !s.attached && s.unit && hasFlag(s.unit, "noMove") ? [] : hittable(g, s, mine(g, s)).filter((u) => u !== s.unit && canAttach(g, s.card, u));
+const moveOnto = (g: Game, s: Source, to: Unit): boolean => {
+  const spot = here(g, s);
+  if (!spot) return false;
+  if (isHost(spot)) return attachUnit(g, spot.unit, to);
+  reattach(g, spot.card, spot.unit, to);
+  return true;
+};
 const lowestWeb = (g: Game, side: Side): Card[] => {
   const webs = voided(g, side, trait(g, "Web"));
   const lowest = Math.min(...webs.map((c) => printedLevel(g, c)));
@@ -359,14 +369,19 @@ export const SP01A: ReadonlyMap<string, Script> = new Map<string, Script>([
       zone: "BATTLE",
       label: "VOID 1 kartu teratas deck, ambil 2 kartu, lalu kartu ini pindah ke BASE lawan",
       times: 1,
-      can: (g, s) => own(s) !== null && deckOver(g, s, 3),
+      can: (g, s) => deckOver(g, s, 3),
       hint: (g, s) => (deckOver(g, s, 10) ? 16 : -3),
       *run(g, s) {
         if (pruneDeck(g, s.side, 1).length < 1) return;
         draw(g, s.side, 2);
-        const unit = own(s);
-        if (!unit) return;
-        if (base(g, other(s.side)).length >= BASE_LIMIT) retreatUnit(g, unit, "effect", s.side);
+        const spot = here(g, s);
+        if (!spot) return;
+        const { unit, card } = spot;
+        const full = base(g, other(s.side)).length >= BASE_LIMIT;
+        if (!isHost(spot)) {
+          if (full) removeAttached(g, unit, card, "RETREAT", s.side);
+          else detach(g, unit, card, "BASE", other(s.side));
+        } else if (full) retreatUnit(g, unit, "effect", s.side);
         else takeOver(g, unit, other(s.side), "BASE");
       },
     }],
@@ -433,7 +448,7 @@ export const SP01A: ReadonlyMap<string, Script> = new Map<string, Script>([
       *run(g, s) {
         const fits = (c: Card): boolean => {
           const unit = here(g, s)?.unit;
-          return unit !== undefined && isBattle(unit.place) && level(g, unit) === printedLevel(g, c);
+          return unit !== undefined && isBattle(unit.place) && level(g, unit) === handLevel(g, c);
         };
         const card = yield* pickCard(g, s, "Tunjukin karakter merah mana dari tangan?", inHand(g, s.side, isRed(g)), (c) => (fits(c) ? 9 : 0) + strongHint(g)(c));
         if (!card) return;
@@ -475,7 +490,7 @@ export const SP01A: ReadonlyMap<string, Script> = new Map<string, Script>([
       {
         zone: "HAND",
         on: "enter",
-        optional: "Karakter Human lawan masuk FIELD. Taruh Elektra ini dari tangan ke BATTLE?",
+        optional: "Karakter Human lawan masuk FIELD. Taruh Elektra ini dari tangan ke BATTLE? Kalau ada Daredevil di FIELD lu, karakter itu masuk VOID.",
         when: (g, s, ev) => {
           const unit = ev.type === "enter" && ev.side !== s.side && !ev.attached ? findUnit(g, ev.uid) : undefined;
           return unit !== undefined && level(g, unit) <= 3 && unitTrait(g, unit, "Human");
@@ -524,10 +539,10 @@ export const SP01A: ReadonlyMap<string, Script> = new Map<string, Script>([
       zone: "BATTLE",
       label: "VOID kartu ini dan 1 karakter lain atau kartu terpasang di FIELD lu, lalu VOID 1 karakter lawan yang Lv-nya sama dengan totalnya",
       times: 1,
-      can: (g, s) => own(s) !== null && goblinFuel(g, s).length > 0,
+      can: (g, s) => goblinFuel(g, s).length > 0,
       hint: (g, s) => {
-        const unit = own(s);
-        const sums = unit ? goblinFuel(g, s).map((spot) => heldLevel(g, spot) + level(g, unit)) : [];
+        const self = here(g, s);
+        const sums = self ? goblinFuel(g, s).map((spot) => heldLevel(g, spot) + heldLevel(g, self)) : [];
         return hittable(g, s, foes(g, s)).some((u) => level(g, u) >= 5 && sums.includes(level(g, u))) ? 10 : -5;
       },
       *run(g, s) {
@@ -538,8 +553,7 @@ export const SP01A: ReadonlyMap<string, Script> = new Map<string, Script>([
         const spot = yield* pickHeld(g, s, "Siapa yang ikut masuk VOID?", goblinFuel(g, s), (x) => (useful(x) ? 9 : 0) - def(g, x.card).power / 1000);
         if (!spot) return;
         const lv = sum(spot);
-        removeHeld(g, s, spot, "VOID");
-        removeHeld(g, s, self, "VOID");
+        (isHost(spot) ? [self, spot] : [spot, self]).forEach((gone) => removeHeld(g, s, gone, "VOID"));
         yield* pruneOne(g, s, foes(g, s).filter((u) => level(g, u) === lv), `Karakter Lv${lv} lawan mana yang masuk VOID?`);
       },
     }],
@@ -624,7 +638,7 @@ export const SP01A: ReadonlyMap<string, Script> = new Map<string, Script>([
         say(g, s.side, "effect", `${short(g, shown)} di tangan ${player(g, other(s.side)).name} ditunjukin`, { cards: [shown.no], act: "ditunjukin" });
         emit(g, { type: "revealed", side: s.side, card: shown });
         if (base(g, s.side).length >= BASE_LIMIT) return;
-        const card = yield* pickCard(g, s, "Kartu mana yang ditaruh tertutup ke BASE?", grave(g, s.side, (c) => printedLevel(g, c) === printedLevel(g, shown)), lowHint(g));
+        const card = yield* pickCard(g, s, "Kartu mana yang ditaruh tertutup ke BASE?", grave(g, s.side, (c) => printedLevel(g, c) === handLevel(g, shown)), lowHint(g));
         if (card) hideCard(g, s.side, card);
       },
     }],
@@ -728,7 +742,7 @@ export const SP01A: ReadonlyMap<string, Script> = new Map<string, Script>([
       once: true,
       when: (g, s, ev) =>
         (ev.type === "baseUp" && ev.side === s.side) ||
-        (ev.type === "attached" && ev.side === s.side && ev.from !== "FIELD" && findUnit(g, ev.host)?.place === "BASE"),
+        (ev.type === "attached" && ev.side === s.side && ev.fromPlace !== "BASE" && findUnit(g, ev.host)?.place === "BASE"),
       *run(g, s) {
         const unit = still(g, own(s));
         if (unit) addMod(g, unit, "range", 1, s.side);
@@ -749,7 +763,7 @@ export const SP01A: ReadonlyMap<string, Script> = new Map<string, Script>([
       zone: "WING",
       label: "masukin kartu ini dan 1 karakter WING lain R2 ke atas ke RETREAT, lalu RETREAT 1 karakter lawan Lv5 ke bawah di WING atau BACK",
       times: 1,
-      can: (g, s) => own(s) !== null && sablePartners(g, s).length > 0,
+      can: (g, s) => sablePartners(g, s).length > 0,
       hint: () => -3,
       *run(g, s) {
         const partner = yield* pickUnit(g, s, "Siapa yang ikut masuk RETREAT?", sablePartners(g, s), ownLoss(g));
@@ -846,7 +860,7 @@ export const SP01A: ReadonlyMap<string, Script> = new Map<string, Script>([
   }],
   ["SP01-024", {
     autos: [hostGets("FIELD", (g, unit) => ({ power: unitTrait(g, unit, "Machine") ? -1000 : 0 }))],
-    triggers: [returnsWithHost("BATTLE", function* (g, s, unit) {
+    triggers: [returnsWithHost("BATTLE", "Taruh kartu ini dari RETREAT ke BATTLE, lalu pasang 1 Machine dari RETREAT ke kartu ini?", function* (g, s, unit) {
       const card = yield* pickCard(g, s, "Machine mana yang dipasang ke Peni Parker?", attachable(g, grave(g, s.side, trait(g, "Machine")), [unit]), strongHint(g));
       if (card) attachCard(g, card, unit);
     })],
@@ -861,14 +875,11 @@ export const SP01A: ReadonlyMap<string, Script> = new Map<string, Script>([
       zone: "BASE",
       label: "pasang kartu ini dari BASE ke 1 karakter lu, karakter itu R+1",
       times: 1,
-      can: (g, s) => own(s) !== null && mechHosts(g, s).length > 0,
+      can: (g, s) => mechHosts(g, s).length > 0,
       hint: (g, s) => (mechHosts(g, s).some((u) => isBattle(u.place)) ? 20 : -2),
       *run(g, s) {
         const unit = yield* pickUnit(g, s, "Pasang ke siapa?", mechHosts(g, s), (u) => (isBattle(u.place) ? 5 : 0) + (level(g, u) === 4 && u.attached.length === 0 ? 4 : 0) + power(g, u) / 2000);
-        const self = own(s);
-        if (!unit || !self) return;
-        attachUnit(g, self, unit);
-        addMod(g, unit, "range", 1, s.side);
+        if (unit && moveOnto(g, s, unit)) addMod(g, unit, "range", 1, s.side);
       },
     }],
   }],
@@ -882,7 +893,7 @@ export const SP01A: ReadonlyMap<string, Script> = new Map<string, Script>([
       *run(g, s) {
         const card = yield* pickCard(g, s, "Karakter Web mana dari RETREAT yang masuk VOID?", grave(g, s.side, trait(g, "Web")), lowHint(g));
         if (!card || !leave(g, s, "VOID")) return;
-        yield* pruneGrave(g, s, [card]);
+        pruneFromRetreat(g, card, s.side);
         draw(g, s.side, 2);
       },
     }],
