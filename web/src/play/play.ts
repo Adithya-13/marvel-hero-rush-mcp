@@ -1,6 +1,9 @@
-import { base, def, findUnit, freePlaces, level, player, power, short } from "../../../src/sim/engine.js";
+import { base, findUnit, freePlaces, handLevel, level, player, power } from "../../../src/sim/engine.js";
 import { payments } from "../../../src/sim/flow.js";
 import { BASE_LIMIT, SLOTS, other, type Card, type Decision, type Game, type Option, type Place, type Side, type Slot, type State, type Unit } from "../../../src/sim/model.js";
+import { choose, fork, type Session } from "../../../src/sim/session.js";
+import type { Clash } from "../../../src/room/clash.js";
+import { callFact, clashFact, coverBadge, plainName, reachBadge } from "./advice.js";
 import { spotsOf } from "./spots.js";
 
 export type Goal = { mine: boolean; place: Place; badge?: string };
@@ -9,6 +12,7 @@ export type Draft = { picked: string | null; marked: number[]; layout: Layout | 
 export type Plan = { place: Place | null; hidden: number[] };
 export type Move = { ids: string[]; plan: Plan };
 export type Outcome = { draft: Draft } | { move: Move };
+export type Aim = { spot: string; ids: string[] };
 export type Button = { act: string; label: string; main: boolean };
 export type Table = {
   strong: string[];
@@ -17,6 +21,7 @@ export type Table = {
   goals: Goal[];
   title: string;
   hint: string;
+  card: string;
   buttons: Button[];
   bubble: Button[];
   tray: { title: string; options: Option[] } | null;
@@ -59,10 +64,10 @@ export const modeOf = (g: Game, decision: Decision): Mode => {
   return onTable && new Set(shown.map((s) => s.spot)).size === shown.length ? "direct" : "tray";
 };
 
-const paymentsFor = (g: Game, me: Side, card: Card): Unit[][] => payments(g, me, card, def(g, card).level).map((p) => p.units);
+const paymentsFor = (g: Game, me: Side, card: Card): Unit[][] => payments(g, me, card, handLevel(g, card)).map((p) => p.units);
 const callPlaces = (g: Game, me: Side, card: Card): Place[] => {
   const free = freePlaces(g, me);
-  if (def(g, card).level <= 3) return free;
+  if (handLevel(g, card) <= 3) return free;
   const payable = new Set(paymentsFor(g, me, card).flat());
   const opened = SLOTS.filter((slot) => player(g, me).units.some((u) => u.place === slot && payable.has(u)));
   const baseOpens = base(g, me).length < BASE_LIMIT || base(g, me).some((u) => payable.has(u));
@@ -128,14 +133,15 @@ const mySpots = (g: Game, me: Side): string[] => {
   return [...new Set(seen.map((c) => spots.get(c.uid) ?? ""))];
 };
 
-export const tableOf = (g: Game, decision: Decision, draft: Draft, me: Side): Table => {
+export const tableOf = (g: Game, decision: Decision, draft: Draft, me: Side, clash: Clash | null = null): Table => {
   const { state } = g;
-  const blank: Table = { strong: [], soft: [], marked: [], goals: [], title: decision.prompt, hint: "", buttons: [], bubble: [], tray: null };
+  const blank: Table = { strong: [], soft: [], marked: [], goals: [], title: decision.prompt, hint: "", card: "", buttons: [], bubble: [], tray: null };
   const lit = mySpots(g, me).filter((spot) => optionsAt(g, decision, me, spot).length > 0);
   const mode = modeOf(g, decision);
   if (mode === "mulligan") {
     const count = draft.marked.length;
-    return { ...blank, soft: lit, marked: draft.marked.map((uid) => `hand-${uid}`), title: "Kartu awal lu", hint: "Klik kartu yang mau lu tukar.", buttons: [button("mulligan", count ? `Tukar ${count} kartu` : "Simpan semua", true)] };
+    const last = cardOf(state, draft.marked.at(-1) ?? -1);
+    return { ...blank, card: last?.no ?? "", soft: lit, marked: draft.marked.map((uid) => `hand-${uid}`), title: last ? `Tukar ${plainName(g, last)}?` : "Kartu awal lu", hint: "Klik kartu yang mau lu tukar.", buttons: [button("mulligan", count ? `Tukar ${count} kartu` : "Simpan semua", true)] };
   }
   if (mode === "sacrifice") {
     const units = player(g, me).units;
@@ -155,7 +161,7 @@ export const tableOf = (g: Game, decision: Decision, draft: Draft, me: Side): Ta
     const units = player(g, me).units.filter((u) => u.place !== "BASE");
     const layout = draft.layout ?? layoutOf(state, me);
     const from = draft.picked === null ? null : spotUid(draft.picked);
-    const goals = from === null ? [] : SLOTS.filter((slot) => layout[slot] !== from).map((place): Goal => ({ mine: true, place }));
+    const goals = from === null ? [] : SLOTS.filter((slot) => layout[slot] !== from).map((place): Goal => ({ mine: true, place, badge: reachBadge(g, me, from, place) }));
     return { ...blank, strong: units.map((u) => `unit-${u.card.uid}`), goals, title: "Atur posisi sebelum nyerang", hint: from === null ? "Klik atau geser kartu buat tukar tempat." : "Klik tempat barunya.", buttons: [button("arrange", "Mulai nyerang", true)] };
   }
   if (mode === "place") return { ...blank, goals: decision.options.flatMap((o): Goal[] => (o.slot ? [{ mine: true, place: o.slot }] : [])), hint: "Klik tempat yang nyala." };
@@ -170,22 +176,46 @@ export const tableOf = (g: Game, decision: Decision, draft: Draft, me: Side): Ta
   const useful = (spot: string): boolean => optionsAt(g, decision, me, spot).some((o) => verbOf(o) !== "tutup");
   const chosen = draft.picked === null ? [] : optionsAt(g, decision, me, draft.picked);
   const attacker = draft.picked === null ? undefined : findUnit(g, spotUid(draft.picked));
-  const goals = distinctGoals(chosen.flatMap((o) => goalsOf(g, me, o))).map((goal) => (goal.mine ? goal : { ...goal, badge: fightBadge(g, attacker, me, goal.place) }));
+  const badgeOf = ({ mine, place }: Goal): string => {
+    if (!mine) return fightBadge(g, attacker, me, place);
+    if (draft.picked === null) return "";
+    return decision.kind === "counter" ? coverBadge(g, me, spotUid(draft.picked), place, clash) : reachBadge(g, me, spotUid(draft.picked), place);
+  };
+  const goals = distinctGoals(chosen.flatMap((o) => goalsOf(g, me, o))).map((goal) => ({ ...goal, badge: badgeOf(goal) }));
   const bubble = draft.baseMenu
     ? chosen.filter((o) => goalsOf(g, me, o).some((x) => x.place === "BASE")).map((o) => (verbOf(o) === "tutup" ? button(`choose:${o.id}`, "Tutup, ambil 1 kartu", true) : button(`base:${o.id}`, "Panggil terbuka")))
     : chosen.filter((o) => !SPATIAL.has(verbOf(o)) || isAir(o)).map((o) => (verbOf(o) === "tutup" ? button(`choose:${o.id}`, "Tutup di BASE, ambil 1 kartu") : button(`choose:${o.id}`, o.label.replace(/^Efek .+?\): /, "Efek: "), true)));
   const pile = draft.pile === null ? null : { title: "Pilih kartunya", options: optionsAt(g, decision, me, draft.pile) };
   const limit = state.turn === 1 ? 1 : 3;
-  const name = draft.picked === null ? "" : short(g, cardOf(state, spotUid(draft.picked)) ?? { uid: 0, no: "", owner: me });
+  const card = draft.picked === null ? undefined : cardOf(state, spotUid(draft.picked));
+  const left = Math.max(0, limit - state.calls);
+  const fromHand = card !== undefined && player(g, me).hand.includes(card);
+  const fact = card && fromHand && decision.kind === "action" ? callFact(g, me, card, chosen.some((o) => verbOf(o) === "panggil"), left) : "";
+  const name = card ? `${plainName(g, card)}${fact ? `: ${fact}` : decision.kind === "attack" ? " nyerang siapa?" : ""}` : "";
   const words =
     draft.picked !== null
       ? { title: name, hint: goals.length ? (decision.kind === "attack" ? "Klik target yang nyala." : "Klik tempat yang nyala.") : "Pilih di kartunya." }
       : decision.kind === "action"
-        ? { title: `Giliran lu, sisa panggil ${Math.max(0, limit - state.calls)}`, hint: lit.length ? "Klik kartu yang nyala terus klik tempatnya, atau langsung geser." : "Udah nggak ada yang bisa dimainin, klik Selesai." }
+        ? { title: `Giliran lu, sisa panggil ${left}`, hint: left === 0 && decision.options.some((o) => verbOf(o) === "tutup") ? "Masih bisa tutup 1 kartu di BASE, nanti ambil 1 kartu." : lit.length ? "Klik kartu yang nyala terus klik tempatnya, atau langsung geser." : "Udah nggak ada yang bisa dimainin, klik Selesai." }
         : decision.kind === "attack"
           ? { title: decision.prompt, hint: "Klik kartu yang nyerang, atau geser ke targetnya." }
-          : { title: decision.prompt, hint: state.active === me ? "Klik kartu yang nyala kalau mau dipakai, atau Lewat." : "Klik kartu yang nyala buat bales." };
-  return { ...blank, ...words, strong: lit.filter(useful), soft: lit.filter((s) => !useful(s)), goals, bubble, tray: pile, buttons: plainButtons(decision, lit.some(useful)) };
+          : { title: decision.prompt, hint: clashFact(g, me, clash) || "Klik kartu yang nyala kalau mau dipakai, atau Lewat." };
+  return { ...blank, ...words, card: card?.no ?? "", strong: lit.filter(useful), soft: lit.filter((s) => !useful(s)), goals, bubble, tray: pile, buttons: plainButtons(decision, lit.some(useful)) };
+};
+
+export const aimsOf = (session: Session, me: Side, spot: string): Aim[] => {
+  const { game, decision } = session;
+  if (!decision || decision.side !== me || modeOf(game, decision) !== "pick") return [];
+  const [effect, ...others] = optionsAt(game, decision, me, spot).filter((o) => verbOf(o) === "efek");
+  const trial = effect && others.length === 0 ? fork(session) : null;
+  if (!effect || !trial?.decision?.options.some((o) => o.id === effect.id)) return [];
+  choose(trial, effect.id);
+  const next = trial.decision;
+  if (next.side !== me || next.kind !== "target") return [];
+  return next.options.flatMap((o): Aim[] => {
+    const uid = o.uids?.length === 1 ? o.uids[0] : undefined;
+    return uid !== undefined && findUnit(trial.game, uid) && findUnit(game, uid) ? [{ spot: `unit-${uid}`, ids: [effect.id, o.id] }] : [];
+  });
 };
 
 const toggled = (list: number[], uid: number): number[] => (list.includes(uid) ? list.filter((x) => x !== uid) : [...list, uid]);

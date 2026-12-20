@@ -6,9 +6,10 @@ import { toCards } from "../src/sim/cards.js";
 import { deckById } from "../src/sim/decks.js";
 import { SLOTS, type Side } from "../src/sim/model.js";
 import { begin, choose, newState, type Session } from "../src/sim/session.js";
-import { NO_PLAN, autoAnswer, modeOf, openingDraft, optionsAt, press, tableOf, tapGoal, tapSpot, type Draft, type Outcome, type Plan } from "../web/src/play/play.js";
+import { NO_PLAN, aimsOf, autoAnswer, modeOf, openingDraft, optionsAt, press, tableOf, tapGoal, tapSpot, type Draft, type Outcome, type Plan } from "../web/src/play/play.js";
 import { spotsOf } from "../web/src/play/spots.js";
 import { randomDeck } from "./randomDeck.js";
+import { covered, onField, numbers, pow, reach, repeat, scene, side, unitOf, type SideSpec } from "./scene.js";
 
 const cards = toCards(catalog as CatalogCard[]);
 const BU = deckById("biru-ungu").cards;
@@ -149,5 +150,46 @@ describe("main langsung lewat kartu", () => {
       }
     }
     expect([...landed]).toEqual(["WING_R"]);
+  });
+});
+
+describe("geser kartu efek langsung ke targetnya", () => {
+  const LOKI = "SD04-001";
+  const held = (s: Session): string => `hand-${side(s, 0).hand.find((c) => c.no === LOKI)?.uid}`;
+  const foe: SideSpec = { field: [{ no: "SD03-013", place: "FRONT" }, { no: "BP02-093", place: "WING_L" }, { no: "SD03-012", place: "BACK" }] };
+
+  it("Loki bisa dipasang ke Human lawan, bukan ke Doombot", () => {
+    const s = scene({ hand: [LOKI] }, foe);
+    const aims = aimsOf(s, ME, held(s));
+    const spot = (no: string): string => `unit-${unitOf(s, 1, no).card.uid}`;
+    expect(aims.map((a) => a.spot).sort()).toEqual([spot("SD03-012"), spot("SD03-013")].sort());
+    aims.find((a) => a.spot === spot("SD03-013"))?.ids.forEach((id) => choose(s, id));
+    expect([reach(s, 1, "SD03-013"), pow(s, 1, "SD03-013"), numbers(unitOf(s, 1, "SD03-013").attached)]).toEqual([0, 4500, [LOKI]]);
+  });
+
+  it("nggak nawarin target kalau lawannya nggak ada yang Human", () => {
+    const s = scene({ hand: [LOKI] }, { field: [{ no: "BP02-093", place: "FRONT" }] });
+    expect(aimsOf(s, ME, held(s))).toEqual([]);
+  });
+
+  it("ngintip target nggak ngubah game aslinya", () => {
+    const s = scene({ hand: [LOKI] }, foe);
+    const before = JSON.stringify(s.game.state);
+    aimsOf(s, ME, held(s));
+    expect(JSON.stringify(s.game.state)).toBe(before);
+    expect(s.decision?.kind).toBe("action");
+  });
+});
+
+describe("bot nebak kartu tersembunyi", () => {
+  it("nggak ngocok kartu lu yang lagi ditutup di sisi lawan ke deck lawan", () => {
+    const s = scene({ hand: ["SD03-013", "SD03-014"], field: covered(2) }, { hand: ["SD03-013"], field: covered(3), deck: repeat("SD03-006", 3) });
+    const stolen = side(s, 1).units[0];
+    if (!stolen) throw new Error("Nggak ada kartu tertutup");
+    const { state } = s.game;
+    stolen.card = { uid: 5000, no: "SD03-011", owner: 0 };
+    const again = begin(state, cards);
+    Array.from({ length: 60 }, (_, seed) => decide(again, { rollouts: 4, horizon: 3, width: 6, seed }));
+    expect(onField(again, 1, "SD03-011")).toBe(false);
   });
 });

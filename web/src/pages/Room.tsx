@@ -122,7 +122,7 @@ const LiveTable = ({ catalog, standing, actions, onReady, onGiveUp }: TableProps
   return (
     <>
       <a class="back leave" href="#/temen">
-        Keluar dari ruang
+        Keluar<span class="long"> dari ruang</span>
       </a>
       {notice && <p class={`notice ${notice.tone}`}>{notice.text}</p>}
       <Board panel={panel}>

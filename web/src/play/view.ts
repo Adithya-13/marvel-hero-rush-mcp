@@ -48,10 +48,10 @@ export const flowHtml = (state: State, side: Side, filled: number): string =>
 
 export const pileHtml = (title: string, list: Card[], spot: string): string => {
   const last = list.at(-1);
-  return `<div class="zone"><b>${title}</b>${last ? `<button class="card" data-spot="${spot}" data-pile="${list.map((c) => c.no).reverse().join(" ")}" data-title="${title}" aria-label="${title}, ${list.length} kartu"><img src="${images[last.no] ?? ""}" alt=""><span class="count">${list.length}</span></button>` : `<span class="none">0</span>`}</div>`;
+  return `<div class="zone ${title.toLowerCase()}"><b>${title}</b>${last ? `<button class="card" data-spot="${spot}" data-pile="${list.map((c) => c.no).reverse().join(" ")}" data-title="${title}" aria-label="${title}, ${list.length} kartu"><img src="${images[last.no] ?? ""}" alt=""><span class="count">${list.length}</span></button>` : `<span class="none">0</span>`}</div>`;
 };
 export const deckHtml = (title: string, count: number, spot = ""): string =>
-  `<div class="zone"><b>${title}</b>${count ? `<span class="card cback" ${spot ? `data-spot="${spot}"` : ""} role="img" aria-label="${title}, ${count} kartu"><span class="count">${count}</span></span>` : `<span class="none">0</span>`}</div>`;
+  `<div class="zone ${title.toLowerCase().replace(" ", "-")}"><b>${title}</b>${count ? `<span class="card cback" ${spot ? `data-spot="${spot}"` : ""} role="img" aria-label="${title}, ${count} kartu"><span class="count">${count}</span></span>` : `<span class="none">0</span>`}</div>`;
 export const RUSH_POINTS = 9;
 export const timelineHtml = (points: number): string =>
   `<div class="zone timeline"><b>TIMELINE</b><strong>${points}</strong><span class="pts" role="img" aria-label="${points} dari ${RUSH_POINTS} Rush Point">${Array.from({ length: RUSH_POINTS }, (_, i) => `<i class="${i < points ? "on" : ""}"></i>`).join("")}</span></div>`;
@@ -72,7 +72,7 @@ export const halfHtml = (g: Game, side: Side, open: boolean, hot: ReadonlySet<nu
 };
 export const handHtml = (g: Game, side: Side, open: boolean, hot: ReadonlySet<number>, top: boolean): string => {
   const p = player(g, side);
-  const held = p.hand.map((c) => (open ? face(c.no, short(g, c), "", hot.has(c.uid) ? "hit" : "", "", `hand-${c.uid}`) : `<span class="card cback" data-spot="hand-${c.uid}"></span>`)).join("");
+  const held = p.hand.map((c) => (open ? face(c.no, short(g, c), `<span class="peek">${def(g, c).power}<b>R${def(g, c).range}</b></span>`, hot.has(c.uid) ? "hit" : "", "", `hand-${c.uid}`) : `<span class="card cback" data-spot="hand-${c.uid}"></span>`)).join("");
   return `<div class="inhand s${side} ${top ? "foe" : "ours"}"><p class="who"><b>${esc(p.name)}</b> <span>Tangan ${p.hand.length}</span></p><div class="strip">${held}</div></div>`;
 };
 export const matHtml = (state: State, bottom: Side, reveal: [boolean, boolean], hot: ReadonlySet<number>): string => {
@@ -140,11 +140,14 @@ export const widestCard = (count: number, width: number, height: number): number
   });
   return Math.floor(Math.max(...sizes));
 };
+export const fanStep = (count: number, width: number, card: number): number => Math.min(card + 4, (width - card) / Math.max(1, count - 1));
 export const fitHands = (): void =>
   document.querySelectorAll<HTMLElement>(".inhand .strip").forEach((strip) => {
     if (!strip.clientWidth) return;
     const shown = Math.max(6, strip.childElementCount);
     strip.style.setProperty("--hand", `${widestCard(shown, strip.clientWidth - 8, strip.clientHeight - 8)}px`);
+    const card = strip.querySelector<HTMLElement>(".card")?.offsetWidth ?? 0;
+    strip.style.setProperty("--step", `${fanStep(strip.childElementCount, strip.clientWidth - 8, card) - card}px`);
   });
 export const cardHtml = (no: string): string => {
   const card = cards.get(no);
