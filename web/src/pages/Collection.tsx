@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { Card } from "../../../src/cards/schema.js";
 import { matchesFilter } from "../../../src/catalog/search.js";
 import { loadCollection, saveQuantities, type Catalog, type Quantities } from "../data.js";
-import { CardCount } from "./CardCount.js";
+import { sortCards, type SortId } from "../sorting.js";
+import { CardTile } from "./CardTile.js";
+import { CardTray } from "./CardTray.js";
+import { DeckTabs } from "./DeckTabs.js";
 import { PasteList } from "./PasteList.js";
 import { SaveStatus, type Saving } from "./SaveStatus.js";
+import { SortPicker } from "./SortPicker.js";
 
 const pageSize = 60;
 const saveDelay = 700;
@@ -16,6 +21,8 @@ export const Collection = ({ catalog }: { catalog: Catalog }) => {
   const [series, setSeries] = useState("");
   const [onlyOwned, setOnlyOwned] = useState(false);
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<SortId>("level");
+  const [picked, setPicked] = useState<Card | null>(null);
   const [shown, setShown] = useState(pageSize);
   const [panel, setPanel] = useState<Panel>(null);
   const pending = useRef(new Map<string, number>());
@@ -72,8 +79,11 @@ export const Collection = ({ catalog }: { catalog: Catalog }) => {
     () =>
       owned === null
         ? []
-        : catalog.cards.filter((card) => matchesFilter(card, { query, series: series || undefined }) && (!onlyOwned || (owned.get(card.cardNo) ?? 0) > 0)),
-    [catalog, owned === null, query, series, onlyOwned, onlyOwned ? owned : null],
+        : sortCards(
+            catalog.cards.filter((card) => matchesFilter(card, { query, series: series || undefined }) && (!onlyOwned || (owned.get(card.cardNo) ?? 0) > 0)),
+            sort,
+          ),
+    [catalog, owned === null, query, series, sort, onlyOwned, onlyOwned ? owned : null],
   );
 
   if (failed) {
@@ -95,12 +105,20 @@ export const Collection = ({ catalog }: { catalog: Catalog }) => {
   };
   return (
     <section class="stack">
-      <h1 class="title">Koleksi lu</h1>
-      <div class="row between">
-        <p>
-          <b class="num">{owned.size}</b> kartu beda, <b class="num">{copies}</b> lembar
-        </p>
-        <SaveStatus saving={saving} onRetry={flush} />
+      <DeckTabs current="koleksi" />
+      <div class="stack tight">
+        <div class="row between">
+          <p>
+            <b class="num">
+              {owned.size}/{catalog.cards.length}
+            </b>{" "}
+            kartu ketemu, <b class="num">{copies}</b> lembar
+          </p>
+          <SaveStatus saving={saving} onRetry={flush} />
+        </div>
+        <div class="meter">
+          <i style={{ width: `${(owned.size / catalog.cards.length) * 100}%` }} />
+        </div>
       </div>
       <div class="row">
         <button class="btn" onClick={() => setPanel("paste")}>
@@ -111,18 +129,14 @@ export const Collection = ({ catalog }: { catalog: Catalog }) => {
         </button>
       </div>
       <input type="search" class="search" placeholder="Cari nama atau nomor" aria-label="Cari di koleksi" value={query} onInput={(event) => view(() => setQuery(event.currentTarget.value))} />
-      <div class="filters">
       <div class="opts">
-        <span class="lab">Tampil</span>
         <button class="opt" aria-pressed={!onlyOwned} onClick={() => view(() => setOnlyOwned(false))}>
           Semua kartu
         </button>
         <button class="opt" aria-pressed={onlyOwned} onClick={() => view(() => setOnlyOwned(true))}>
           Yang gua punya
         </button>
-      </div>
-      <div class="opts">
-        <span class="lab">Set</span>
+        <SortPicker sort={sort} onChange={(next) => view(() => setSort(next))} />
         <select aria-label="Set" value={series} onChange={(event) => view(() => setSeries(event.currentTarget.value))}>
           <option value="">Semua set</option>
           {catalog.series.map((name) => (
@@ -130,13 +144,19 @@ export const Collection = ({ catalog }: { catalog: Catalog }) => {
           ))}
         </select>
       </div>
-      </div>
       {listed.length === 0 ? (
-        <p class="empty">{onlyOwned && owned.size === 0 ? "Koleksi lu masih kosong. Pilih \"Semua kartu\" terus tap + di kartu yang lu punya." : "Nggak ada kartu yang cocok."}</p>
+        <p class="empty">{onlyOwned && owned.size === 0 ? "Koleksi lu masih kosong. Pilih \"Semua kartu\" terus tap kartu yang lu punya." : "Nggak ada kartu yang cocok."}</p>
       ) : (
-        <div class="grid">
+        <div class="grid dense">
           {listed.slice(0, shown).map((card) => (
-            <CardCount key={card.cardNo} card={card} quantity={owned.get(card.cardNo) ?? 0} max={99} dim open={`#/koleksi/${encodeURIComponent(card.cardNo)}`} onChange={(quantity) => change([{ cardNo: card.cardNo, quantity }], false)} />
+            <CardTile
+              key={card.cardNo}
+              card={card}
+              count={owned.get(card.cardNo) ?? 0}
+              dim={!owned.has(card.cardNo)}
+              picked={picked?.cardNo === card.cardNo}
+              onPick={() => setPicked(picked?.cardNo === card.cardNo ? null : card)}
+            />
           ))}
         </div>
       )}
@@ -144,6 +164,17 @@ export const Collection = ({ catalog }: { catalog: Catalog }) => {
         <button class="btn wide" onClick={() => setShown(shown + pageSize)}>
           Lihat {Math.min(pageSize, listed.length - shown)} kartu lagi
         </button>
+      )}
+      {picked && (
+        <CardTray
+          card={picked}
+          count={owned.get(picked.cardNo) ?? 0}
+          max={99}
+          note={`${picked.cardNo}, jumlah yang lu punya`}
+          onChange={(quantity) => change([{ cardNo: picked.cardNo, quantity }], false)}
+          onRead={() => (location.hash = `#/koleksi/${encodeURIComponent(picked.cardNo)}`)}
+          onClose={() => setPicked(null)}
+        />
       )}
       {panel && (
         <PasteList

@@ -22,13 +22,12 @@ import { Rules } from "./pages/Rules.js";
 
 const pages = [
   { id: "kartu", label: "Kartu" },
-  { id: "koleksi", label: "Koleksi" },
   { id: "deck", label: "Deck" },
   { id: "main", label: "Main" },
   { id: "aturan", label: "Aturan" },
   { id: "akun", label: "Akun" },
 ] as const;
-const nested: Record<string, string> = { "deck-bagi": "deck", catatan: "main", simulasi: "main", temen: "main", ruang: "main" };
+const nested: Record<string, string> = { koleksi: "deck", "deck-bagi": "deck", catatan: "main", simulasi: "main", temen: "main", ruang: "main" };
 
 const Waiting = <T,>({ of, retry, children }: { of: Loaded<T>; retry: () => void; children: (value: T) => preact.ComponentChildren }) => {
   if (of.state === "loading") return <p class="empty">Bentar, lagi dimuat.</p>;
