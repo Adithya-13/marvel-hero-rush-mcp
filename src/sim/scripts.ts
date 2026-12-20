@@ -5,6 +5,8 @@ import {
   base,
   battle,
   at,
+  cardToDeck,
+  clashOf,
   coverUnit,
   def,
   detach,
@@ -13,6 +15,7 @@ import {
   findUnit,
   freePlaces,
   freeSlots,
+  hasFlag,
   isBot,
   level,
   millTop,
@@ -55,13 +58,12 @@ const foes = (g: Game, s: Source): Unit[] => battle(g, other(s.side));
 const hittable = (g: Game, s: Source, units: Unit[]): Unit[] => units.filter((u) => targetable(g, s, u));
 const baseFull = (g: Game, side: Side): boolean => base(g, side).length >= BASE_LIMIT;
 const kickPrompt = (g: Game, s: Source, prompt: string): string => (baseFull(g, other(s.side)) ? `${prompt} BASE-nya penuh, jadi masuk RETREAT.` : prompt);
-const kickToBase = (g: Game, s: Source, unit: Unit): "BASE" | "RETREAT" => {
+const kickToBase = (g: Game, s: Source, unit: Unit): "BASE" | "RETREAT" | null => {
   if (baseFull(g, unit.side)) {
     retreatUnit(g, unit, "effect", s.side);
     return "RETREAT";
   }
-  relocate(g, unit, "BASE");
-  return "BASE";
+  return relocate(g, unit, "BASE") ? "BASE" : null;
 };
 const self = (s: Source, ev: GameEvent): boolean => "uid" in ev && ev.uid === s.card.uid;
 const entered = (s: Source, ev: GameEvent): boolean => ev.type === "enter" && ev.uid === s.card.uid;
@@ -102,6 +104,10 @@ function* bringToField(g: Game, side: Side, card: Card, battleOnly: boolean, lif
 
 const worthIt = (useful: boolean): number => (useful ? 1 : -1);
 const stillThere = (g: Game, unit: Unit): Unit | undefined => (findUnit(g, unit.card.uid) === unit ? unit : undefined);
+const attackTarget = (g: Game): Unit | undefined => {
+  const unit = clashOf(g)?.target.unit;
+  return unit ? stillThere(g, unit) : undefined;
+};
 const vanilla: Script = {};
 const doomCards = (g: Game, side: Side): number =>
   total(player(g, side).units.map((u) => (u.faceDown ? 0 : [u.card, ...u.attached].filter((c) => nameHas(g, c, "Doom")).length)));
@@ -137,7 +143,7 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
     triggers: [{
       zone: "HAND",
       on: "retreated",
-      optional: "Karakter Human lu kalah. Buang Captain America ini dari tangan ke VOID buat balikin karakter itu?",
+      optional: "Karakter Human lu masuk RETREAT. Buang Captain America ini dari tangan ke VOID buat balikin karakter itu?",
       hint: () => 1,
       when: (g, s, ev) =>
         ev.type === "retreated" && ev.side === s.side && ev.card.owner === s.side && isBattle(ev.from) && ev.level <= 4 && traitHas(g, ev.card, "Human") &&
@@ -171,7 +177,7 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
     actions: [{
       zone: "HAND",
       label: "buang dari tangan ke VOID, lewati Battle Phase, kurangi Power 1 karakter lawan sebesar total Power BATTLE lu",
-      can: (g, s) => battle(g, s.side).length > 0 && hittable(g, s, foes(g, s)).length > 0,
+      can: () => true,
       hint: () => -5,
       *run(g, s) {
         pruneFromHand(g, s.card);
@@ -269,7 +275,7 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
       zone: "BATTLE",
       label: "buang 2 kartu teratas deck, lalu ambil 1 kartu",
       times: 1,
-      can: (g, s) => !s.attached && player(g, s.side).deck.length > 3,
+      can: (g, s) => player(g, s.side).deck.length > 3,
       hint: (g, s) => (player(g, s.side).deck.length > 12 ? 12 : -3),
       *run(g, s) {
         if (millTop(g, s.side, 2) === 2) draw(g, s.side, 1);
@@ -281,7 +287,7 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
       zone: "BATTLE",
       label: "masukkan 1 kartu tertutup dari BASE ke RETREAT, 1 karakter BATTLE dapat Power +500",
       times: 2,
-      can: (g, s) => !s.attached && base(g, s.side).some((u) => u.faceDown),
+      can: (g, s) => base(g, s.side).some((u) => u.faceDown),
       hint: () => -1,
       *run(g, s) {
         const hidden = yield* pickFaceDown(g, s.side, base(g, s.side).filter((u) => u.faceDown));
@@ -383,7 +389,7 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
       zone: "BATTLE",
       label: "pindahkan 1 The Cabal dari RETREAT ke VOID, 1 karakter lawan Power -500",
       times: 1,
-      can: (g, s) => !s.attached && cabal(g, s).length > 0,
+      can: (g, s) => cabal(g, s).length > 0,
       hint: (g, s) => (hittable(g, s, foes(g, s)).length > 0 || cabal(g, s).some((c) => c.no === "SD06-014") ? 25 : -2),
       *run(g, s) {
         yield* pruneCabal(g, s);
@@ -469,12 +475,12 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
       on: "attack",
       once: true,
       optional: "Pindahkan 1 kartu dari RETREAT ke VOID, target serangan Power -2000?",
-      hint: (g, s, ev) => worthIt(ev.type === "attack" && hittable(g, s, foes(g, s)).some((u) => u.place === ev.target)),
+      hint: (g, s) => worthIt(hittable(g, s, foes(g, s)).some((u) => u === attackTarget(g))),
       when: (_g, s, ev) => self(s, ev) && !s.attached,
       can: (g, s) => player(g, s.side).retreat.length > 0,
-      *run(g, s, ev) {
+      *run(g, s) {
         yield* pruneAny(g, s);
-        const target = ev.type === "attack" ? at(g, other(s.side), ev.target) : undefined;
+        const target = attackTarget(g);
         if (target && targetable(g, s, target)) addMod(g, target, "power", -2000, s.side);
       },
     }],
@@ -484,7 +490,7 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
       zone: "FIELD",
       label: "pindahkan 1 kartu dari RETREAT ke VOID, 1 karakter Lv -1",
       times: 1,
-      can: (g, s) => !s.attached && player(g, s.side).retreat.length > 0,
+      can: (g, s) => player(g, s.side).retreat.length > 0,
       hint: () => -2,
       *run(g, s) {
         yield* pruneAny(g, s);
@@ -501,7 +507,7 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
       label: "pasang 1 Doombot dari tangan ke Doctor Doom, lalu ambil 1 kartu",
       times: 1,
       counter: true,
-      can: (g, s) => !s.attached && player(g, s.side).hand.some((c) => nameHas(g, c, "Doombot") && uniqueAllows(g, s.side, c)) && doomHosts(g, s.side).length > 0,
+      can: (g, s) => player(g, s.side).hand.some((c) => nameHas(g, c, "Doombot") && uniqueAllows(g, s.side, c)) && doomHosts(g, s.side).length > 0,
       hint: () => 30,
       *run(g, s) {
         const card = yield* pickCard(g, s, "Doombot mana yang dipasang?", player(g, s.side).hand.filter((c) => nameHas(g, c, "Doombot") && uniqueAllows(g, s.side, c)), attachHint(g));
@@ -532,7 +538,7 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
     autos: [powerIf("FIELD", (_g, s) => (s.unit && !s.attached ? (["level", "range"] as const).map((stat) => ({ target: s.unit as Unit, stat, op: "add", value: s.unit?.attached.length ?? 0 })) : []))],
     actions: [{
       zone: "BATTLE",
-      label: "pasang 1 Doombot atau Buster dari tangan ke kartu ini",
+      label: "pasang 1 Doombot atau Buster dari tangan ke kartu ini, kalau ada Buster di FIELD lu buang 1 kartu",
       times: 1,
       counter: true,
       can: (g, s) => !s.attached && bots(g, player(g, s.side).hand).some((c) => uniqueAllows(g, s.side, c)),
@@ -610,9 +616,7 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
           if (gone.length === 0) return;
           gone.forEach((u) => pruneUnit(g, u, s.side));
           const back = player(g, s.side).void.filter((c) => nameHas(g, c, "Doombot"));
-          player(g, s.side).void = player(g, s.side).void.filter((c) => !back.includes(c));
-          player(g, s.side).deck.push(...back);
-          if (back.length) say(g, s.side, "effect", `${back.length} Doombot balik dari VOID ke bawah deck`, { act: `${back.length} Doombot VOID → deck` });
+          back.forEach((c) => cardToDeck(g, c, "bottom", s.side));
         },
       },
     ],
@@ -658,10 +662,10 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
       once: true,
       optional: "Buang 1 kartu teratas deck buat mindahin target ke BACK lawan?",
       hint: () => -1,
-      when: (g, s, ev) => ev.type === "attack" && s.attached && s.unit?.card.uid === ev.uid && at(g, other(s.side), ev.target) !== undefined,
+      when: (g, s, ev) => ev.type === "attack" && s.attached && s.unit?.card.uid === ev.uid && attackTarget(g) !== undefined,
       ...mill,
-      *run(g, s, ev) {
-        const target = ev.type === "attack" ? at(g, other(s.side), ev.target) : undefined;
+      *run(g, s) {
+        const target = attackTarget(g);
         if (!target || millTop(g, s.side, 1) === 0) return;
         if (!at(g, other(s.side), "BACK") && targetable(g, s, target)) relocate(g, target, "BACK");
       },
@@ -755,6 +759,6 @@ export const SCRIPTS: ReadonlyMap<string, Script> = new Map<string, Script>([
 const swapSpots = (g: Game, s: Source): { unit: Unit; card: Card }[] =>
   player(g, s.side).units.flatMap((unit) =>
     (unit.faceDown ? [] : [unit.card, ...unit.attached])
-      .filter((card) => card.owner === s.side && isBot(g, card) && def(g, card).name !== def(g, s.card).name)
+      .filter((card) => card.owner === s.side && isBot(g, card) && def(g, card).name !== def(g, s.card).name && !(unit.card === card && hasFlag(unit, "noMove")))
       .map((card) => ({ unit, card })),
   );

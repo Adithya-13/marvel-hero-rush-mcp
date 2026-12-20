@@ -36,9 +36,8 @@ import {
   removeAttached,
   retreatUnit,
   script,
-  shielded,
   short,
-  sourceLv,
+  targetable,
   swapIn,
   swapUnits,
   toHand,
@@ -188,7 +187,7 @@ const hasAuto = (g: Game, u: Unit): boolean =>
 const looseCards = (g: Game, s: Source): { unit: Unit; card: Card }[] =>
   g.state.players
     .flatMap((p) => p.units)
-    .filter((unit) => !shielded(g, unit, s.side, sourceLv(g, s)))
+    .filter((unit) => targetable(g, s, unit))
     .flatMap((unit) => unit.attached.map((card) => ({ unit, card })));
 
 const machineGrave = (g: Game, s: Source, used: string[] = []): Card[] => grave(g, s.side, (c) => traitHas(g, c, "Machine") && !used.includes(def(g, c).name));

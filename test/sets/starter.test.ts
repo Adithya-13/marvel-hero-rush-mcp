@@ -184,6 +184,17 @@ describe("red cards", () => {
     expect(prompts(enter("SD01-005", "BASE", { field: covered(1, "SD01-007") }), "SD01-005")).toBe(true);
   });
 
+  it("SD01-005 cannot retreat an own BASE character that Lv4 or below effects do not affect", () => {
+    const immune: Placed = { no: "BP01-062", place: "BASE" };
+    expect(idle(enter("SD01-005", "FRONT", { field: [immune, ...covered(1, "SD01-007")] }))).toBe(true);
+    const s = enter("SD01-005", "FRONT", { field: [immune, ...covered(1, "SD01-007"), ...covered(1, "SD01-009")] });
+    take(s, "pakai");
+    expect(offered(s, "", "BP01-062")).toBeUndefined();
+    take(s, "", "SD01-007");
+    expect([onField(s, 0, "BP01-062"), side(s, 0).hand.length]).toEqual([true, 2]);
+    expect(numbers(side(s, 0).retreat)).toEqual(["SD01-007", "SD01-009"]);
+  });
+
   it("SD01-007 discards 1 to cut an enemy of Lv5 or below by 2000", () => {
     const s = enter("SD01-007", "BASE", { hand: [FILLER] }, hourglassFoes);
     take(s, "pakai");

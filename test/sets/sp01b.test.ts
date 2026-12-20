@@ -844,6 +844,60 @@ describe("SP01 green", () => {
   });
 });
 
+describe("edges between cards", () => {
+  it.each([
+    ["SP01-047", { field: [at("SP01-047", "FRONT", "SP01-051")] }],
+    ["SP01-048", { field: [at("SP01-048", "BASE")] }],
+    ["SP01-069", { field: [at("SP01-069", "BASE"), at(PUNK, "FRONT")] }],
+    ["SP01-071", { hand: ["SP01-071"], field: [at(CAP, "FRONT")] }],
+    [PUNK, { hand: [PUNK] }],
+  ])("%s can be used in the enemy's Counter Phase", (no, foe) => {
+    const s = scene({}, foe, { phase: "counter" });
+    expect(decision(s)).toMatchObject({ side: 1, kind: "counter" });
+    expect(offered(s, "efek", no)).toBeDefined();
+  });
+  it("SP01-056 reacts to a move by effect, but only once per turn", () => {
+    const s = scene({ field: [at("SP01-056", "BASE"), at("SP01-072", "BACK")] }, { field: covered(3) });
+    take(s, "pindah", "SP01-056", "FRONT");
+    expect(hidden(s, 1)).toBe(2);
+    take(s, "efek", "SP01-072");
+    expect(unitOf(s, 0, "SP01-056").place).toBe("BASE");
+    expect(hidden(s, 1)).toBe(2);
+  });
+  it("SP01-053 counts the original R, not the current one", () => {
+    const s = scene({ field: [at("SP01-074", "FRONT", "SP01-053"), at("SP01-069", "BASE")] }, {});
+    expect(pow(s, 0, "SP01-074")).toBe(5000);
+    take(s, "efek", "SP01-069");
+    expect([pow(s, 0, "SP01-074"), reach(s, 0, "SP01-074")]).toEqual([5500, 2]);
+  });
+  it("SP01-050 keeps SP01-076, a Lv1, from giving its attacker ASSAULT", () => {
+    const s = attacking({ field: [at(CAP, "FRONT", "SP01-050")] }, { field: [at("SP01-076", "FRONT")] });
+    take(s, "serang", CAP, "FRONT");
+    expect(numbers(side(s, 1).retreat)).toEqual(["SP01-076"]);
+    expect(side(s, 0).points).toBe(0);
+  });
+  it.each([
+    ["an attached Machine", at(CAP, "BASE", VISION), "VOID"],
+    ["a face-down Machine", { no: VISION, place: "BASE", down: true }, "BASE"],
+  ] as [string, Placed, string][])("SP01-041 reads %s", (_l, machine, end) => {
+    const s = attacking({ field: [at("SP01-041", "FRONT"), machine] }, { field: [at(RONAN, "FRONT"), at(FALCON, "WING_L")] });
+    take(s, "serang", "SP01-041", "FRONT");
+    expect(onField(s, 1, FALCON) ? unitOf(s, 1, FALCON).place : "VOID").toBe(end);
+    expect(side(s, 1).void.some((c) => c.no === FALCON)).toBe(end === "VOID");
+  });
+  it("SP01-071 ignores a cut made by its own side", () => {
+    const s = scene({ hand: [IRON_MAN], field: covered(6) }, { field: [at("EB01-006", "FRONT", "SP01-071")] });
+    callTo(s, IRON_MAN, "FRONT");
+    expect([pow(s, 1, "EB01-006"), pow(s, 0, IRON_MAN)]).toEqual([5000, 5000]);
+  });
+  it("SP01-061 only reveals a set UNIQUE whose name is already on the field", () => {
+    const s = scene({ hand: ["SP01-061"], field: [at("SP01-048", "FRONT"), at(CAP, "BASE"), ...covered(1, "SP01-048")] }, {});
+    take(s, "efek", "SP01-061");
+    expect(hidden(s, 0)).toBe(2);
+    expect(side(s, 0).units.filter((u) => !u.faceDown && u.card.no === "SP01-048")).toHaveLength(1);
+  });
+});
+
 describe("every card in the batch", () => {
   it.each([...SP01B.keys()])("%s plays from HAND, field and piles without throwing", (no) => {
     const mixed = { hand: [no, no, PUNK, FALCON, CAP], field: [at(no, "FRONT", GWEN), at(CAP, "WING_L", no), at(no, "BASE"), ...covered(3)], retreat: [no, ...repeat(SILK, 5), VISION, CAP], void: [no, "SP01-056"] };

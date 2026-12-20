@@ -138,6 +138,7 @@ const coverSelf = (g: Game, s: Source): void => {
 
 const isUnder = ({ unit, card }: Spot): boolean => unit.card.uid !== card.uid;
 const spotsOf = (units: Unit[]): Spot[] => units.flatMap((unit) => [unit.card, ...unit.attached].map((card) => ({ unit, card })));
+const openSpots = (g: Game, s: Source, units: Unit[]): Spot[] => spotsOf(units).filter((spot) => isUnder(spot) || targetable(g, s, spot.unit));
 const spotLabel = (g: Game, spot: Spot): string =>
   isUnder(spot) ? `${short(g, spot.card)} yang terpasang di ${short(g, spot.unit.card)}` : `${short(g, spot.card)}${spot.unit.faceDown ? " (tertutup)" : ""}`;
 function* pickSpot(g: Game, s: Source, prompt: string, spots: Spot[], hint: (spot: Spot) => number): Steps<Spot | null> {
@@ -348,7 +349,7 @@ const hasActi = (g: Game, unit: Unit): boolean => {
 };
 const smallActi = (g: Game, s: Source): Unit[] => upTo(g, 3, foes(g, s)).filter((u) => hasActi(g, u));
 const smallFoeCards = (g: Game, s: Source): Spot[] =>
-  spotsOf(foeField(g, s)).filter((spot) => (isUnder(spot) ? lvOf(g, spot.card) <= 2 : level(g, spot.unit) <= 2 && targetable(g, s, spot.unit)));
+  openSpots(g, s, foeField(g, s)).filter((spot) => (isUnder(spot) ? lvOf(g, spot.card) : level(g, spot.unit)) <= 2);
 
 export const STARTER: ReadonlyMap<string, Script> = new Map<string, Script>([
   ["LP01-002", buster],
@@ -364,7 +365,7 @@ export const STARTER: ReadonlyMap<string, Script> = new Map<string, Script>([
       zone: "BATTLE",
       on: "attached",
       once: true,
-      optional: "Masukin semua kartu yang terpasang di Iron Man ke RETREAT buat nge-VOID 1 karakter lawan setinggi total Lv-nya?",
+      optional: "Masukin semua kartu yang terpasang di Iron Man ke RETREAT buat nge-VOID 1 karakter lawan yang Lv-nya nggak lebih dari total Lv kartu-kartu itu?",
       hint: (g, s) => {
         const lv = total((own(s)?.attached ?? []).map((c) => lvOf(g, c)));
         return worthIt(hittable(g, s, upTo(g, lv, foeField(g, s))).some((u) => level(g, u) >= 4));
@@ -399,12 +400,12 @@ export const STARTER: ReadonlyMap<string, Script> = new Map<string, Script>([
     triggers: [whenCalled("FIELD", {
       optional: "Masukin 2 kartu BASE lu ke RETREAT? Kalau dua-duanya merah, ambil 2 kartu.",
       hint: (g, s) => worthIt(mySet(g, s).filter((u) => isColor(g, "red")(u.card)).length >= 2 && player(g, s.side).deck.length > 6),
-      can: (g, s) => spotsOf(inBase(g, s.side)).length >= 2,
-      miss: () => "kartu di BASE lu kurang dari 2",
+      can: (g, s) => openSpots(g, s, inBase(g, s.side)).length >= 2,
+      miss: () => "kartu BASE lu yang bisa dipilih kurang dari 2",
       *run(g, s) {
         const worth = (spot: Spot): number => spotLoss(g)(spot) + (isColor(g, "red")(spot.card) ? 5 : 0);
-        const first = yield* pickSpot(g, s, "Kartu BASE pertama yang masuk RETREAT?", spotsOf(inBase(g, s.side)), worth);
-        const second = yield* pickSpot(g, s, "Kartu BASE kedua yang masuk RETREAT?", spotsOf(inBase(g, s.side)).filter(({ card }) => card.uid !== first?.card.uid), worth);
+        const first = yield* pickSpot(g, s, "Kartu BASE pertama yang masuk RETREAT?", openSpots(g, s, inBase(g, s.side)), worth);
+        const second = yield* pickSpot(g, s, "Kartu BASE kedua yang masuk RETREAT?", openSpots(g, s, inBase(g, s.side)).filter(({ card }) => card.uid !== first?.card.uid), worth);
         if (!first || !second) return;
         const chosen = [first, second].sort((a, b) => Number(isUnder(b)) - Number(isUnder(a)));
         chosen.forEach((spot) => retreatSpot(g, s, spot));

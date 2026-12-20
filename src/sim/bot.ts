@@ -29,7 +29,7 @@ const imagine = (viewer: Side, rnd: () => number) => (state: State): void => {
   const mine = state.players[viewer];
   mine.deck = mix(mine.deck, rnd);
   const foe = state.players[other(viewer)];
-  const hidden = foe.units.filter((u) => u.faceDown);
+  const hidden = foe.units.filter((u) => u.faceDown && u.card.owner === other(viewer));
   const pool = mix([...foe.deck, ...foe.hand, ...hidden.map((u) => u.card)], rnd);
   foe.hand = pool.splice(0, foe.hand.length);
   hidden.forEach((u) => {

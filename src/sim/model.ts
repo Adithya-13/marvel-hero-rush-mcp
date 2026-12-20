@@ -86,7 +86,7 @@ export type GameEvent =
   | { type: "retreated"; card: Card; side: Side; from: Place; reason: LeaveReason; by: Side; level: number; winner?: number; source?: number }
   | { type: "followed"; card: Card; side: Side; to: Dest; reason: LeaveReason; by: Side; host: number }
   | { type: "unattached"; card: Card; side: Side; to: Dest; by: Side; host: number; source?: number }
-  | { type: "attached"; uid: number; card: Card; side: Side; host: number; from: Origin; by: Side }
+  | { type: "attached"; uid: number; card: Card; side: Side; host: number; from: Origin; by: Side; fromPlace?: Place }
   | { type: "discarded"; card: Card; side: Side; from: "HAND" | "DECK"; byEffect: boolean; by: Side }
   | { type: "left"; card: Card; side: Side; from: Place; to: Dest; by: Side }
   | { type: "void"; card: Card; side: Side; from: "RETREAT" | "HAND" | "FIELD" | "DECK"; by: Side; source?: number }

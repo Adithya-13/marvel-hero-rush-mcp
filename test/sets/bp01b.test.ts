@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handLevel, reachable } from "../../src/sim/engine.js";
+import { handLevel, reachable, setFlag } from "../../src/sim/engine.js";
 import type { Place, Side } from "../../src/sim/model.js";
 import { choose, type Session } from "../../src/sim/session.js";
 import { BP01B } from "../../src/sim/sets/bp01b.js";
@@ -491,6 +491,19 @@ describe("BP01-095 to BP01-107", () => {
     call(poor, CAP, "FRONT");
     expect(prompts(poor, "BP01-099")).toBe(false);
   });
+  it("BP01-099 still resolves after another effect removed the character that entered", () => {
+    const s = scene({ hand: [CAP], field: [put(FALCON, "FRONT"), ...covered(4)] }, { hand: repeat(GREEN, 4), field: [put("BP01-099", "BASE"), put("BP01-099", "WING_L")] });
+    take(s, "panggil", CAP);
+    take(s, "s");
+    take(s, "WING_L");
+    take(s, "pakai");
+    take(s, "u", CAP);
+    expect(voidPile(s, 0)).toEqual([CAP]);
+    expect(prompts(s, "BP01-099")).toBe(true);
+    take(s, "pakai");
+    expect(voidPile(s, 0)).toEqual([CAP, FALCON].sort());
+    expect(voidPile(s, 1)).toEqual(["BP01-099", "BP01-099"]);
+  });
   it("BP01-099 reads the Lv on the field", () => {
     const raised = scene({ hand: ["BP01-110"] }, { hand: [GREEN, GREEN], field: [put("BP01-099", "BASE")] });
     call(raised, "BP01-110", "BASE");
@@ -727,6 +740,15 @@ describe("BP01-108 to BP01-120", () => {
   });
   it("BP01-119 needs an own Lv6", () => {
     expect(prompts(milled("BP01-119", [put(CAP, "BASE")], { field: [put("SD03-008", "FRONT")] }), "BP01-119")).toBe(false);
+  });
+
+  it("BP01-119 may swap with a Lv6 that cannot move, because both cards are placed", () => {
+    const s = scene({ field: [put(MILLER, "FRONT"), put("SD03-008", "WING_L")], deck: ["BP01-119", ...repeat(FILLER, 12)] }, {});
+    setFlag(s.game, unitOf(s, 0, "SD03-008"), "noMove");
+    take(s, "efek", MILLER);
+    expect(prompts(s, "BP01-119")).toBe(true);
+    take(s, "pakai");
+    expect(unitOf(s, 0, "BP01-119").place).toBe("WING_L");
   });
 
   it("BP01-120 prunes itself and returns a Lv3 that is not Ant-Man", () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { handLevel, hasFlag, pruneFromRetreat } from "../../src/sim/engine.js";
+import catalog from "../../data/cards.json" with { type: "json" };
+import { deploy, flush, handLevel, hasFlag, pruneFromRetreat, setFlag } from "../../src/sim/engine.js";
 import type { Place, Side } from "../../src/sim/model.js";
 import { choose, type Session } from "../../src/sim/session.js";
 import { BP01A } from "../../src/sim/sets/bp01a.js";
@@ -346,6 +347,17 @@ describe("BP01-021 to BP01-030", () => {
     const s = scene({ hand: ["BP01-022"], field: mine }, { field: foe });
     call(s, "BP01-022");
     expect(decision(s)?.kind).toBe("action");
+  });
+
+  const autoLine = /^\s*(AUTO|【?(UNIQUE|COUNTER|ONSLAUGHT|DOUBLE ATTACK|ASSAULT|AIR[ -](ATTACK|STRIKE))(?!\s*·))/m;
+  it("BP01-022 offers exactly the Lv3 or below characters with an AUTO effect or an AUTO ability", () => {
+    const wrong = catalog.filter((c) => (c.power ?? 0) > 0).flatMap(({ cardNo, effect }) => {
+      const s = scene({ hand: ["BP01-022"], field: [at("SD03-013", "BACK")] }, { field: [at(cardNo, "WING_L")] });
+      call(s, "BP01-022");
+      const low = lv(s, 1, cardNo) <= 3;
+      return prompts(s, "BP01-022") === (low && autoLine.test(effect.en ?? "")) ? [] : [cardNo];
+    });
+    expect(wrong).toEqual([]);
   });
 
   it("BP01-023 attaches from the field, retreats the other attached cards and gives Power+1000", () => {
@@ -818,6 +830,105 @@ describe("BP01-052 to BP01-060", () => {
     const empty = scene({ hand: ["BP01-060"] }, { field: [at("SD03-013", "WING_L")] });
     call(empty, "BP01-060");
     expect(pow(empty, 1, "SD03-013")).toBe(3500);
+  });
+});
+
+describe("edges of the printed text", () => {
+  it("BP01-002 is usable in the Counter Phase of either player", () => {
+    const s = scene({ hand: ["BP01-002"] }, { hand: ["BP01-002"], field: [at("SD03-012", "FRONT")] }, { phase: "counter" });
+    expect([decision(s)?.side, offered(s, "efek", "BP01-002") !== undefined]).toEqual([1, true]);
+    take(s, "lewat");
+    expect(decision(s)?.side).toBe(0);
+    take(s, "efek", "BP01-002");
+    expect(pow(s, 1, "SD03-012")).toBe(3500);
+  });
+  it("BP01-012 stops setting cards when the BASE is full", () => {
+    const s = scene({ hand: ["BP01-012"], field: [at("LP01-013", "BASE"), ...covered(4)] }, {});
+    call(s, "BP01-012");
+    take(s, "pakai");
+    expect([sets(s), side(s, 0).deck.length]).toEqual([5, 19]);
+  });
+  it("BP01-014 cannot be used on a character in the opponent's BASE", () => {
+    const s = scene({ hand: ["BP01-014"], field: [...covered(5), at("BP01-010", "BACK")] }, { field: [at("SD03-013", "BASE")] });
+    take(s, "panggil", "BP01-014");
+    pay(s, ...repeat(FILLER, 5));
+    take(s, "FRONT");
+    expect(decision(s)?.kind).toBe("action");
+  });
+  it("BP01-016 sends the target to RETREAT when the opponent's BASE is full", () => {
+    const s = scene({ hand: ["SD03-012"], field: [at("BP01-016", "FRONT"), ...covered(4)] }, { field: [at("SD03-013", "FRONT"), ...covered(6)] });
+    take(s, "panggil", "SD03-012");
+    pay(s, ...repeat(FILLER, 4));
+    take(s, "WING_L");
+    take(s, "pakai");
+    expect([grave(s, 1), sets(s, 1)]).toEqual([["SD03-013"], 6]);
+  });
+  it("BP01-023 loses its own attached cards to RETREAT when it attaches", () => {
+    const s = scene({ field: [at("BP01-023", "BASE", "LP01-031"), at("LP01-013", "FRONT")] }, {});
+    take(s, "efek", "BP01-023");
+    expect([grave(s), numbers(unitOf(s, 0, "LP01-013").attached)]).toEqual([["LP01-031"], ["BP01-023"]]);
+  });
+  it("BP01-026 paid as a face-down card has no effect", () => {
+    const s = scene({ hand: ["SD03-012"], field: covered(4, "BP01-026") }, {});
+    call(s, "SD03-012");
+    expect([prompts(s, "BP01-026"), grave(s)]).toEqual([false, repeat("BP01-026", 4)]);
+  });
+  it("BP01-031 boosts itself in WING", () => {
+    const s = scene({ field: [at("BP01-031", "WING_L")] }, {});
+    expect([pow(s, 0, "BP01-031"), reach(s, 0, "BP01-031")]).toEqual([6000, 3]);
+  });
+  it("BP01-032 also answers a Both Lose of its defending yellow character", () => {
+    const s = attacking({ hand: ["BP01-002"], field: [at("SD01-014", "FRONT"), at("SD03-012", "BACK")] }, { hand: ["BP01-032"], field: [at("LP01-031", "FRONT")] });
+    take(s, "serang", "SD01-014", "FRONT");
+    take(s, "lewat");
+    expect([decision(s)?.side, prompts(s, "BP01-032")]).toEqual([1, true]);
+    take(s, "pakai");
+    take(s, "FRONT");
+    expect([onField(s, 1, "BP01-032"), pow(s, 0, "SD03-012")]).toEqual([true, 4500]);
+  });
+  it("BP01-033 also reacts to its own attack from BACK", () => {
+    const s = attacking({ field: [at("BP01-033", "BACK")] }, { hand: ["BP01-002"], field: [at("SD03-012", "FRONT")] });
+    take(s, "serang", "BP01-033", "FRONT");
+    expect(pow(s, 1, "SD03-012")).toBe(5000);
+  });
+  it("BP01-041 also draws and discards when ASSAULT counts as hitting a Weakness", () => {
+    const s = attacking({ hand: ["SD03-013"], field: [at("BP01-041", "FRONT")] }, { field: [at("SD06-011", "FRONT")] });
+    setFlag(s.game, unitOf(s, 0, "BP01-041"), "+ASSAULT");
+    take(s, "serang", "BP01-041", "FRONT");
+    expect([side(s, 0).points, decision(s)?.kind]).toEqual([1, "discard"]);
+  });
+  it("BP01-046 ignores face-down Avengers", () => {
+    const s = scene({ hand: ["BP01-046"], field: covered(3, "LP01-013") }, {});
+    const card = side(s, 0).hand[0];
+    expect(card && handLevel(s.game, card)).toBe(6);
+  });
+  it("BP01-050 can lock a face-up character in BASE but not a face-down card", () => {
+    const s = scene({ hand: ["BP01-050"] }, { field: [at("SD03-013", "BASE"), ...covered(2)] });
+    call(s, "BP01-050");
+    expect(hasFlag(unitOf(s, 1, "SD03-013"), "noMove")).toBe(true);
+  });
+  it("BP01-054 can take back the Ultron it just discarded, and may be declined", () => {
+    const s = scene({ hand: ["BP01-054", "BP01-014"] }, {});
+    call(s, "BP01-054");
+    take(s, "pakai");
+    expect([hand(s), grave(s)]).toEqual([["BP01-014"], []]);
+    const declined = scene({ hand: ["BP01-054", "BP01-014"] }, {});
+    call(declined, "BP01-054");
+    take(declined, "lewat");
+    expect(hand(declined)).toEqual(["BP01-014"]);
+  });
+  it.each(["BP01-001", "BP01-011", "BP01-013", "BP01-015", "BP01-017", "BP01-018", "BP01-020", "BP01-037", "BP01-042", "BP01-050", "BP01-057", "BP01-059", "BP01-060"])("%s does nothing when it enters without being called", (no) => {
+    const s = scene({ hand: [FILLER, FILLER], field: [at("BP01-037", "BASE")], retreat: ["BP01-010", "BP01-060", "LP01-013"] }, { field: [at("SD03-013", "FRONT"), at("SD03-012", "BACK")], retreat: [FILLER] });
+    const before = [pow(s, 1, "SD03-013"), pow(s, 1, "SD03-012"), side(s, 0).deck.length];
+    const card = side(s, 0).hand[0];
+    if (!card) throw new Error("No card to place");
+    card.no = no;
+    deploy(s.game, 0, card, "FRONT");
+    const steps = flush(s.game);
+    expect(steps.next().done).toBe(true);
+    expect([pow(s, 1, "SD03-013"), pow(s, 1, "SD03-012"), side(s, 0).deck.length]).toEqual(before);
+    expect([voided(s), voided(s, 1), side(s, 0).retreat.length, side(s, 0).units.length]).toEqual([[], [], 3, 2]);
+    expect(unitOf(s, 0, no).flags).toEqual([]);
   });
 });
 
