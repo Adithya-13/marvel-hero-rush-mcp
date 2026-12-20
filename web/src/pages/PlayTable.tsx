@@ -76,9 +76,9 @@ export const PlayTable = ({ catalog, signedIn }: { catalog: Catalog; signedIn: b
   return (
     <>
       <a class="back leave" href="#/main">
-        Keluar dari game
+        Keluar<span class="long"> dari game</span>
       </a>
-      <Board panel={panel}>
+      <Board panel={panel} urgent={kept === "failed"}>
         {keptLabel[kept]}{" "}
         {kept === "failed" && (
           <button class="link" onClick={() => keep.current()}>

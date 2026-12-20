@@ -1,9 +1,12 @@
+import { simpleOf } from "../../../src/cards/explain.js";
 import { clashAfter, isClashing, strikeOf, type Clash, type Strike } from "../../../src/room/clash.js";
 import { other, type LogEntry, type Side } from "../../../src/sim/model.js";
 import { choose, replay, type Choice, type GameRecord, type Session, type Setup } from "../../../src/sim/session.js";
+import { cuesOf, tensionOf } from "./cues.js";
 import { botChoice, type Level } from "./levels.js";
 import { redraw, settle } from "./motion.js";
-import { NO_DRAFT, NO_PLAN, autoAnswer, callStart, cardOf, openingDraft, press, tableOf, tapGoal, tapSpot, withLayout, type Button, type Draft, type Goal, type Outcome, type Plan, type Table } from "./play.js";
+import { NO_DRAFT, NO_PLAN, aimsOf, autoAnswer, callStart, cardOf, openingDraft, press, tableOf, tapGoal, tapSpot, withLayout, type Aim, type Button, type Draft, type Goal, type Outcome, type Plan, type Table } from "./play.js";
+import { setMusic, sound, wakeSound } from "./sound.js";
 import { byId, cardHtml, cards, esc, fitHands, images, matHtml, momentHtml, moments, recentHtml } from "./view.js";
 
 export type Driver = {
@@ -11,6 +14,7 @@ export type Driver = {
   bar: (table: Table | null) => string;
   reveal: () => [boolean, boolean];
   act: (name: string) => boolean;
+  aims: (spot: string) => Aim[];
   open: (id: string) => boolean;
   resume: () => void;
 };
@@ -20,6 +24,7 @@ const THINK_MS = 120;
 const TELL_MS = 1800;
 const PACE_KEY = "mhr-bot-otomatis";
 const DRAG_START = 6;
+const AIM_HINT = "Klik tempat atau kartu yang nyala, atau geser ke situ.";
 
 export type Peeks = {
   zoom: (no: string, under: string[]) => void;
@@ -35,6 +40,7 @@ let hooks: (Peeks & Partial<Hooks>) | null = null;
 let match: View | null = null;
 let draft: Draft = NO_DRAFT;
 let plan: Plan = NO_PLAN;
+let aims: Aim[] = [];
 let focus = "";
 const savedPace = (): boolean => {
   try {
@@ -55,7 +61,7 @@ let automatic = savedPace();
 const myDecision = (m: View): Session["decision"] => (m.session.decision?.side === m.me ? m.session.decision : null);
 const tableNow = (m: View): Table | null => {
   const decision = myDecision(m);
-  return decision && tableOf(m.session.game, decision, draft, m.me);
+  return decision && tableOf(m.session.game, decision, draft, m.me, m.clash);
 };
 
 const apply = (m: Match, id: string): void => {
@@ -92,8 +98,14 @@ const botMoves = (m: Match, delay: number): void => {
     step(m);
   }, delay);
 };
+const hear = (m: View): void => {
+  const { state } = m.session.game;
+  sound(cuesOf(m.logs.slice(m.told), m.strike, m.me));
+  setMusic(state.endReason === null, tensionOf(state.players.map((p) => p.points)));
+};
 const step = (m: Match): void => {
   settleDraft(m);
+  hear(m);
   const botActed = m.logs.slice(m.told).some((e) => e.side !== m.me && e.tone !== "turn" && e.tone !== "info");
   const botTurn = m.session.decision !== null && m.session.decision.side !== m.me;
   m.told = m.logs.length;
@@ -135,6 +147,7 @@ export const startMatch = (setup: Setup, me: Side, level: Level, choices: Choice
       bar: (table) => barHtml(made, table),
       reveal: () => [me === 0 || !session.decision, me === 1 || !session.decision],
       act: (name) => actLocally(made, name),
+      aims: (spot) => aimsOf(made.session, made.me, spot),
       open: (id) => openLocally(made, id),
       resume: () => resume(made),
     },
@@ -146,6 +159,7 @@ export const startMatch = (setup: Setup, me: Side, level: Level, choices: Choice
 export const showView = (m: View): void => {
   match = m;
   settleDraft(m);
+  hear(m);
   m.told = m.logs.length;
   draw(m);
 };
@@ -171,14 +185,21 @@ const canCancel = (m: Match): boolean => {
   return (kind === "sacrifice" || kind === "place") && callStart(m.choices) >= 0;
 };
 
+const isEffect = (b: Button): boolean => b.act.startsWith("choose:efek:");
+const shortened = (table: Table | null): Table | null =>
+  table && (aims.length || table.bubble.filter(isEffect).length === 1) ? { ...table, bubble: table.bubble.map((b) => (isEffect(b) ? { ...b, label: "Pakai efek" } : b)) } : table;
 export const buttonHtml = (b: Button): string => `<button class="btn ${b.main ? "main" : ""}" data-act="${esc(b.act)}">${esc(b.label)}</button>`;
 export const newsHtml = (m: View): string => {
   const last = moments(m.logs).at(-1);
-  return last && last.parts[0]?.tone !== "turn" ? `<ul class="feed">${momentHtml(last, m.seer)}</ul>` : "";
+  if (!last || last.parts[0]?.tone === "turn") return "";
+  const worked = last.parts.filter((part) => !part.miss);
+  return `<ul class="feed">${momentHtml(worked.length ? { ...last, parts: worked } : last, m.seer)}</ul>`;
 };
 export const decisionHtml = (m: View, table: Table, extra = ""): string => {
-  const read = focus ? `<button class="btn only-phone" data-no="${esc(focus)}">Baca kartu</button>` : "";
-  return `<div class="say"><b>${esc(table.title)}</b><span class="${m.note ? "warn" : ""}">${esc(m.note || table.hint)}</span></div><div class="acts">${read}${extra}${table.buttons.map(buttonHtml).join("")}</div>`;
+  const reading = table.card || focus;
+  const read = reading ? `<button class="btn only-phone" data-no="${esc(reading)}">Baca kartu</button>` : "";
+  const gist = table.card && !m.note ? simpleOf(table.card).map((line) => (/[.?!]$/.test(line) ? line : `${line}.`)).join(" ") : "";
+  return `<div class="say"><b>${esc(table.title)}</b><span class="${m.note ? "warn" : ""}">${esc(m.note || (aims.length ? AIM_HINT : table.hint))}</span>${gist ? `<span class="gist">${esc(gist)}</span>` : ""}</div><div class="acts ${table.bubble.length ? "busy" : ""}">${read}${extra}${table.buttons.map(buttonHtml).join("")}<span class="near">${table.bubble.map(buttonHtml).join("")}</span></div>`;
 };
 const barHtml = (m: Match, table: Table | null): string => {
   const { state } = m.session.game;
@@ -244,9 +265,10 @@ const revealGoals = (): void => {
   if (shift) window.scrollBy({ top: shift, behavior: window.matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" });
 };
 const paint = (m: View): void => {
-  const table = tableNow(m);
+  aims = draft.picked === null ? [] : m.driver.aims(draft.picked);
+  const table = shortened(tableNow(m));
   const root = byId("table");
-  for (const name of ["can", "may", "picked", "marked", "goal"]) root.querySelectorAll(`.${name}`).forEach((n) => n.classList.remove(name));
+  for (const name of ["can", "may", "picked", "marked", "goal", "landing"]) root.querySelectorAll(`.${name}`).forEach((n) => n.classList.remove(name));
   root.querySelectorAll("[data-badge]").forEach((n) => n.removeAttribute("data-badge"));
   root.querySelectorAll("[data-reach]").forEach((n) => ["data-reach", "tabindex", "role", "aria-label"].forEach((a) => n.removeAttribute(a)));
   const mark = (spots: string[], name: string): void => spots.forEach((s) => spotNode(s)?.classList.add(name));
@@ -255,6 +277,7 @@ const paint = (m: View): void => {
     mark(table.soft, "may");
     mark(table.marked, "marked");
     if (draft.picked) mark([draft.picked], "picked");
+    mark(aims.map((a) => a.spot), "landing");
     for (const goal of table.goals) {
       const node = goalNode(m, goal);
       if (!node) continue;
@@ -265,6 +288,7 @@ const paint = (m: View): void => {
   }
   byId("bar").innerHTML = m.driver.bar(table);
   byId("bar").classList.toggle("mine", table !== null);
+  fitWords();
   const bubble = byId("bubble");
   bubble.hidden = !table?.bubble.length;
   bubble.innerHTML = table?.bubble.map(buttonHtml).join("") ?? "";
@@ -276,9 +300,14 @@ const paint = (m: View): void => {
   placeAim();
   revealGoals();
 };
+const fitWords = (): void => {
+  const say = byId("bar").querySelector(".say");
+  if (say && [say, ...say.children].some((part) => part.scrollHeight > part.clientHeight + 1)) say.classList.add("tight");
+};
 const draw = (m: View): void => {
   const { game } = m.session;
   const state = draft.layout ? withLayout(game.state, m.me, draft.layout) : game.state;
+  byId("table").classList.toggle("opening", myDecision(m)?.kind === "mulligan");
   redraw({
     root: byId("table"),
     html: matHtml(state, m.me, m.driver.reveal(), new Set()),
@@ -301,6 +330,8 @@ const follow = (m: View, outcome: Outcome | null): boolean => {
   } else {
     const rearranged = outcome.draft.layout !== draft.layout;
     draft = outcome.draft;
+    m.note = "";
+    sound(["tap"]);
     if (draft.picked) focus = cardOf(m.session.game.state, Number(draft.picked.split("-")[1]))?.no ?? focus;
     if (rearranged) draw(m);
     else paint(m);
@@ -314,12 +345,23 @@ const goalAt = (m: View, node: Element): Goal | null => {
   const place = (["FRONT", "WING_L", "WING_R", "BACK"] as const).find((p) => holder.classList.contains(p)) ?? "BASE";
   return { mine: half.classList.contains(`s${m.me}`), place };
 };
+const aimAt = (m: View, node: Element): boolean => {
+  const spot = node.closest<HTMLElement>("[data-spot]")?.dataset.spot ?? node.closest(".slot")?.querySelector<HTMLElement>("[data-spot]")?.dataset.spot;
+  const aim = aims.find((a) => a.spot === spot);
+  if (aim) m.driver.commit(aim.ids);
+  return aim !== undefined;
+};
+const missNote = (m: View, goal: Goal | null): string => {
+  if (!goal || goal.mine || draft.picked === null || myDecision(m)?.kind === "attack") return "";
+  return aims.length ? "Efeknya nggak bisa ke kartu itu. Yang bisa cuma yang nyala." : "Kartu ini nggak bisa ke kartu lawan sekarang. Cek syarat di efeknya.";
+};
 const tap = (node: Element): boolean => {
   const m = match;
   const decision = m && myDecision(m);
   if (!m || !decision) return false;
   const goal = goalAt(m, node);
   if (goal && follow(m, tapGoal(m.session.game, decision, draft, m.me, goal))) return true;
+  if (aimAt(m, node)) return true;
   peek(node);
   const spot = node.closest<HTMLElement>("[data-spot]")?.dataset.spot;
   return spot !== undefined && follow(m, tapSpot(m.session.game, decision, draft, m.me, spot));
@@ -374,6 +416,7 @@ export const mountTable = (panel: HTMLElement, given: Peeks & Partial<Hooks>): (
   const stop = new AbortController();
   const { signal } = stop;
   hooks = given;
+  for (const gesture of ["pointerup", "click", "keydown"]) document.addEventListener(gesture, wakeSound, { capture: true, signal });
   panel.addEventListener(
     "click",
     (event) => {
@@ -427,8 +470,10 @@ export const mountTable = (panel: HTMLElement, given: Peeks & Partial<Hooks>): (
 
   byId("table").addEventListener("pointerdown", (event) => {
     swallow = false;
-    const spot = (event.target as Element).closest<HTMLElement>("[data-spot].can,[data-spot].may")?.dataset.spot;
-    if (event.pointerType !== "touch" && event.button === 0 && spot && !/^(retreat|void|deck)-/.test(spot)) drag = { spot, x: event.clientX, y: event.clientY, ghost: null };
+    const node = (event.target as Element).closest<HTMLElement>("[data-spot].can,[data-spot].may");
+    const spot = node?.dataset.spot;
+    const still = node !== null && event.pointerType === "touch" && getComputedStyle(node).touchAction !== "none";
+    if (!still && event.button === 0 && spot && !/^(retreat|void|deck)-/.test(spot)) drag = { spot, x: event.clientX, y: event.clientY, ghost: null };
   }, { signal });
   window.addEventListener("pointermove", (event) => {
     const m = match;
@@ -463,6 +508,8 @@ export const mountTable = (panel: HTMLElement, given: Peeks & Partial<Hooks>): (
     const under = document.elementFromPoint(event.clientX, event.clientY);
     const goal = under && goalAt(m, under);
     if (goal && follow(m, tapGoal(m.session.game, decision, draft, m.me, goal))) return;
+    if (under && aimAt(m, under)) return;
+    m.note = missNote(m, goal);
     draft = { ...NO_DRAFT, layout: draft.layout };
     paint(m);
   }, { signal });
@@ -474,6 +521,7 @@ export const mountTable = (panel: HTMLElement, given: Peeks & Partial<Hooks>): (
     stop.abort();
     endDrag();
     settle();
+    setMusic(false);
     match = null;
     hooks = null;
     draft = NO_DRAFT;

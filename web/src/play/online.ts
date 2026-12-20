@@ -3,6 +3,7 @@ import { DECKS } from "../../../src/sim/decks.js";
 import type { Cards, Side } from "../../../src/sim/model.js";
 import { begin, newState } from "../../../src/sim/session.js";
 import { decisionHtml, newsHtml, nextAuto, repaint, showView, type View } from "./match.js";
+import { setMusic } from "./sound.js";
 import { esc, gameOf } from "./view.js";
 
 const WARN_MS = 30_000;
@@ -70,6 +71,7 @@ export const playOnline = (actions: OnlineActions): Online => {
   };
   const driver: View["driver"] = {
     commit: send,
+    aims: () => [],
     bar,
     reveal: () => [view?.seer === 0, view?.seer === 1],
     act: (name) => {
@@ -106,6 +108,7 @@ export const playOnline = (actions: OnlineActions): Online => {
     const auto = message.ending ? null : nextAuto(view);
     if (auto !== null) send([auto]);
     else if (!unchanged) showView(view);
+    if (message.ending) setMusic(false);
   };
   return {
     receive,
