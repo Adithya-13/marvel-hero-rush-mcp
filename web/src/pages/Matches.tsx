@@ -4,7 +4,8 @@ import { matchStats, percentOf, rateOf, solidSample, type Rate } from "../../../
 import { loadDecks, loadGames, loadMatches, removeMatch } from "../data.js";
 import { useLoaded } from "../hooks.js";
 import { Dialog } from "./Dialog.js";
-import { MatchForm, resultLabel } from "./MatchForm.js";
+import { MatchForm } from "./MatchForm.js";
+import { PastGame, resultLabel } from "./PastGame.js";
 import { PlayTabs } from "./PlayTabs.js";
 
 const shortList = 5;
@@ -66,25 +67,17 @@ const History = ({ matches, onDelete }: { matches: LoggedMatch[]; onDelete: (mat
   return (
     <section class="stack end">
       <h2>Riwayat</h2>
-      <div class="decks">
+      <ul class="pastgames">
         {matches.slice(0, shown).map((match) => (
-          <article class="deck" key={match.id}>
-            <div class="row between">
-              <strong class={match.result === "win" ? "ok" : ""}>{resultLabel[match.result]}</strong>
+          <li class={`past ${match.result}`} key={match.id}>
+            <PastGame result={match.result} mine={match.deckName} foe={match.opponentDeck} facts={[dayOf(match.playedOn), match.wentFirst ? "lu duluan" : "lawan duluan"]} notes={match.notes}>
               <button class="link" aria-label={`Hapus match lawan ${match.opponentDeck}`} onClick={() => onDelete(match)}>
                 Hapus
               </button>
-            </div>
-            <span>
-              {match.deckName} lawan {match.opponentDeck}
-            </span>
-            <span class="soft">
-              {dayOf(match.playedOn)}, {match.wentFirst ? "lu duluan" : "lawan duluan"}
-            </span>
-            {match.notes && <span class="soft">{match.notes}</span>}
-          </article>
+            </PastGame>
+          </li>
         ))}
-      </div>
+      </ul>
       {matches.length > shown && (
         <button class="btn wide" onClick={() => setShown(shown + recentList)}>
           Lihat {Math.min(recentList, matches.length - shown)} match lagi
