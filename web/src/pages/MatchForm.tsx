@@ -4,10 +4,10 @@ import type { LoggedMatch, Result } from "../../../src/match/schema.js";
 import { otherNames, suggestNames } from "../../../src/match/stats.js";
 import { saveMatch } from "../data.js";
 import { Dialog } from "./Dialog.js";
+import { resultLabel } from "./PastGame.js";
 
 type Props = { decks: CardList[]; matches: LoggedMatch[]; onSaved: () => void; onClose: () => void };
 
-export const resultLabel: Record<Result, string> = { win: "Menang", loss: "Kalah", draw: "Seri" };
 const resultChoices: readonly Result[] = ["win", "loss", "draw"];
 const turnChoices: readonly { wentFirst: boolean; label: string }[] = [
   { wentFirst: true, label: "Gua" },

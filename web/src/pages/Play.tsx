@@ -7,6 +7,7 @@ import { levels, type Level } from "../play/levels.js";
 import { sampleDecks, sortDecks, type ReadyDeck } from "../play/decks.js";
 import { ME, isFinished, newId, readGame, storeGame, type LocalGame } from "../play/saved.js";
 import { adoptCatalog } from "../play/view.js";
+import { PastGame } from "./PastGame.js";
 import { PlayTabs } from "./PlayTabs.js";
 
 type First = "lu" | "bot" | "acak";
@@ -15,7 +16,6 @@ const firstChoices: readonly { id: First; label: string }[] = [
   { id: "lu", label: "Gua" },
   { id: "bot", label: "Bot" },
 ];
-const outcomeLabel: Record<GameSummary["outcome"], string> = { win: "Menang", loss: "Kalah", draw: "Seri" };
 
 const dayOf = (playedAt: string): string =>
   new Date(`${playedAt.replace(" ", "T")}Z`).toLocaleDateString("id-ID", { day: "numeric", month: "short" });
@@ -52,21 +52,21 @@ const History = ({ games }: { games: GameSummary[] }) => {
           <p class="soft">
             <span class="num">{wins}</span> menang dari {games.length} game. Klik satu buat diputar ulang.
           </p>
-          <div class="decks">
+          <ul class="pastgames">
             {games.map((game) => (
-              <a class="deck" href={`#/main/${game.id}`}>
-                <strong class={game.outcome === "win" ? "ok" : ""}>
-                  {outcomeLabel[game.outcome]} {game.myPoints}-{game.foePoints}
-                </strong>
-                <span>
-                  {game.myDeck} lawan {game.foeDeck}
-                </span>
-                <span class="soft">
-                  {dayOf(game.playedAt)}, {game.turns} giliran, {game.wentFirst ? "lu duluan" : "lawan duluan"}
-                </span>
-              </a>
+              <li key={game.id}>
+                <a class={`past ${game.outcome}`} href={`#/main/${game.id}`}>
+                  <PastGame
+                    result={game.outcome}
+                    score={`${game.myPoints}-${game.foePoints}`}
+                    mine={game.myDeck}
+                    foe={game.foeDeck}
+                    facts={[dayOf(game.playedAt), `${game.turns} giliran`, game.wentFirst ? "lu duluan" : "lawan duluan"]}
+                  />
+                </a>
+              </li>
             ))}
-          </div>
+          </ul>
         </>
       )}
     </section>

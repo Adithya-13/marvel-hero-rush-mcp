@@ -112,7 +112,7 @@ button.tile{border:0;cursor:pointer;width:100%}
 .dots{display:flex;gap:5px;min-height:10px}
 .dots i{width:26px;height:10px;transform:skewX(var(--skew));background:var(--line)}
 .dots .red{background:var(--c-red)}.dots .yellow{background:var(--c-yellow)}.dots .blue{background:var(--c-blue)}.dots .green{background:var(--c-green)}.dots .orange{background:var(--c-orange)}.dots .purple{background:var(--c-purple)}
-.panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
+.panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px 44px}
 .bars{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;margin:0;align-items:center}
 .bars dt{font:700 17px/1 var(--head);color:var(--soft)}
 .bars dd{margin:0;display:flex;align-items:center;gap:8px;font:800 italic 19px/1 var(--head)}
@@ -133,6 +133,17 @@ a.opt{display:grid;place-items:center;text-decoration:none}
 .rates b{font:800 italic 22px/1.2 var(--head);color:var(--gold)}
 .rates .few b{color:var(--soft)}
 .rates .soft{text-align:end}
+.pastgames{list-style:none;padding:0;display:grid;gap:8px}
+.past{display:grid;grid-template:"result names when act" auto "result remark remark remark" auto/128px minmax(0,1fr) auto auto;gap:0 18px;align-items:center;padding:10px 16px;background:var(--panel);border-left:5px solid var(--line);text-decoration:none}
+.past.win{border-left-color:var(--good)}
+a.past:hover{background:var(--raise)}
+.past>strong{grid-area:result;align-self:start;font:800 italic 24px/1.2 var(--head)}
+.past .decknames{grid-area:names;display:grid;line-height:1.35}
+.past b{font-weight:600}
+.past .when{grid-area:when}
+a.past .when{grid-column-end:-1}
+.past .link{grid-area:act}
+.past .remark{grid-area:remark;margin-top:6px;max-width:75ch}
 .hand{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 .pick{position:relative}
 .pick[aria-pressed=true] img{filter:brightness(.4)}
@@ -174,6 +185,8 @@ main:has(.cardtray){padding-bottom:180px}
   .title{font-size:28px}
   .tabs{position:fixed;z-index:3;inset:auto 0 0 0;background:#000;border-top:3px solid var(--red);padding-bottom:env(safe-area-inset-bottom,0px);gap:0}
   .tabs a{flex:1;min-height:56px;padding:0 4px;max-width:none;font-size:19px}
+  .past{grid-template:"result act" auto "names names" auto "when when" auto "remark remark" auto/minmax(0,1fr) auto;gap:2px 12px;padding:10px 14px}
+  .past>strong{align-self:center}
   .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
   .sheet article{grid-template-columns:minmax(0,1fr);padding:12px}
   .sheet .big{max-width:250px;justify-self:center}
